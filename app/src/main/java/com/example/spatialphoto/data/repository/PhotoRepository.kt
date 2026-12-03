@@ -17,7 +17,10 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONArray
 
-interface PhotoRepository { suspend fun capture():CapturePhoto }
+interface PhotoRepository {
+ suspend fun capture():CapturePhoto
+ suspend fun capture(highDefinition:Boolean):CapturePhoto=capture().copy(highDefinition=highDefinition)
+}
 
 /** The displayed frame and the saved photograph share the same pixels and calibration. */
 data class CameraFrame(val bitmap:Bitmap, val matrix:FloatArray, val timestamp:IntArray,
@@ -100,11 +103,12 @@ class VstPhotoRepository(private val context:Context):PhotoRepository,CameraPrev
    throw cancelled
   } finally {captureMutex.unlock()}
  }
- override suspend fun capture():CapturePhoto=withContext(Dispatchers.IO) {
+ override suspend fun capture():CapturePhoto=capture(false)
+ override suspend fun capture(highDefinition:Boolean):CapturePhoto=withContext(Dispatchers.IO) {
   val frame=selectedFrame?.also{selectedFrame=null} ?: nextFrame()
-  save(frame)
+  save(frame,highDefinition)
  }
- private fun save(frame:CameraFrame):CapturePhoto {
+ private fun save(frame:CameraFrame,highDefinition:Boolean):CapturePhoto {
   val captures=File(context.filesDir,"captures")
   check(captures.mkdirs() || captures.isDirectory){"无法创建相册目录"}
   requireStorageSpace(captures)
@@ -115,8 +119,8 @@ class VstPhotoRepository(private val context:Context):PhotoRepository,CameraPrev
   check(partial.renameTo(image)){"照片保存失败"}
   val matrix=frame.matrix
   val width=frame.bitmap.width;val height=frame.bitmap.height
-  File(dir,"camera.json").writeText(JSONObject().put("width",width).put("height",height).put("eye","right").put("intrinsics",JSONArray(matrix.toList())).put("timestampRaw",JSONArray(frame.timestamp.toList())).put("freshCapture",true).put("viewfinderFrame",true).toString())
+  File(dir,"camera.json").writeText(JSONObject().put("width",width).put("height",height).put("eye","right").put("intrinsics",JSONArray(matrix.toList())).put("timestampRaw",JSONArray(frame.timestamp.toList())).put("highDefinition",highDefinition).put("freshCapture",true).put("viewfinderFrame",true).toString())
   android.util.Log.i("SpatialPhoto","PHOTO_SAVED path=${image.absolutePath} width=$width height=$height fx=${matrix[0]} fy=${matrix[4]} viewfinderFrame=true")
-  return CapturePhoto(image.absolutePath,width,height,matrix[0],matrix[4],frame.cx,frame.cy)
+  return CapturePhoto(image.absolutePath,width,height,matrix[0],matrix[4],frame.cx,frame.cy,highDefinition)
  }
 }

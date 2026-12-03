@@ -10,12 +10,12 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val w8Parts = rootProject.fileTree("model-weights") { include("w8-*.bin") }
 val generatedAssets = layout.buildDirectory.dir("generated/w8Assets")
-val mergedWeights = generatedAssets.map { it.file("models/sharp-w8.onnx.data") }
-val prepareW8Weights = tasks.register("prepareW8Weights") {
-    inputs.files(w8Parts)
-    inputs.file("src/main/assets/models/sharp-w8.onnx")
+fun registerWeights(taskName:String,partsPattern:String,graph:String,weights:String,graphHash:String,weightsHash:String) = tasks.register(taskName) {
+    val parts=rootProject.fileTree("model-weights") { include(partsPattern) }
+    val mergedWeights=generatedAssets.map { it.file("models/$weights") }
+    inputs.files(parts)
+    inputs.file("src/main/assets/models/$graph")
     outputs.file(mergedWeights)
     doLast {
         fun hash(file: File): String {
@@ -25,23 +25,28 @@ val prepareW8Weights = tasks.register("prepareW8Weights") {
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        check(hash(file("src/main/assets/models/sharp-w8.onnx")) == "11b0a7e6332e6a736c2e717d173ff6ef42d4724425ab272f50065bd696f53489")
+        check(hash(file("src/main/assets/models/$graph")) == graphHash)
         val target = mergedWeights.get().asFile
         target.parentFile.mkdirs()
         val temp = File.createTempFile("w8-", ".partial", target.parentFile)
         try {
             temp.outputStream().buffered().use { output ->
-                for (part in w8Parts.files.sortedBy { it.name }) {
+                for (part in parts.files.sortedBy { it.name }) {
                     part.inputStream().use { it.copyTo(output, 1024 * 1024) }
                 }
             }
-            check(hash(temp) == "39a785d63590114d99bc06a12d97ce141092887d752244ab1838e4e2c076b0cd") { "W8 weights do not match the selected model" }
+            check(hash(temp) == weightsHash) { "Model weights do not match the selected model" }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
             temp.delete()
         }
     }
 }
+
+val prepareW8Weights=registerWeights("prepareW8Weights","w8-*.bin","sharp-w8.onnx","sharp-w8.onnx.data",
+    "11b0a7e6332e6a736c2e717d173ff6ef42d4724425ab272f50065bd696f53489","39a785d63590114d99bc06a12d97ce141092887d752244ab1838e4e2c076b0cd")
+val prepareHdWeights=registerWeights("prepareHdWeights","hd-*.bin","sharp-1024.onnx","sharp-fp16.onnx.data",
+    "b32837eff3107b7c679546217784de223ba15d0579301d67b55495b92c04b36a","3bf4dc9f4a52ebd7eee9349f65f435cefb6d7e7a62dd88f560250437cbed2285")
 
 android {
     namespace = "com.example.spatialphoto"
@@ -55,8 +60,8 @@ android {
         manifestPlaceholders["applicationLabel"] = "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.35-w8"
+        versionCode = 54
+        versionName = "0.54"
         buildConfigField("boolean", "DEPTH_SMALL_MODEL", "false")
         buildConfigField("boolean", "WEIGHT_ONLY_MODEL", "true")
         buildConfigField("long", "WEIGHT_ONLY_GRAPH_BYTES", "6742651L")
@@ -66,7 +71,9 @@ android {
         ndk { abiFilters.add("arm64-v8a") }
     }
     sourceSets.getByName("main").assets.srcDir(generatedAssets)
-    tasks.named("preBuild") { dependsOn(prepareW8Weights) }
+    tasks.named("preBuild") { dependsOn(prepareW8Weights,prepareHdWeights) }
+
+    androidResources { noCompress += listOf("onnx","data") }
 
     buildTypes {
         release {

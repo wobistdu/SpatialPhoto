@@ -10,12 +10,12 @@ import kotlin.math.*
 /** Convert SHARP NDC covariance to camera coordinates, then encode canonical degree-0 PLY. */
 object GaussianPlyUseCase {
     fun validate(g: GaussianOutput) {
-        require(g.count in 1..300000) { "Gaussian count outside supported model outputs" }
+        require(g.count in 1..524288) { "Gaussian count outside supported model outputs" }
         require(g.means.size==g.count*3 && g.scales.size==g.count*3 && g.rotations.size==g.count*4 && g.colors.size==g.count*3)
         require(listOf(g.means,g.scales,g.rotations,g.colors,g.opacities).all { a -> a.all { it.isFinite() } }) { "Gaussian contains NaN/Inf" }
         require(g.scales.all { it>0f } && g.opacities.all { it in 0f..1f }) { "Invalid scale/opacity" }
     }
-    fun write(g: GaussianOutput, photo: CapturePhoto, file: File): Int {
+    fun write(g: GaussianOutput, photo: CapturePhoto, file: File, nativeGrid: Boolean = false): Int {
         validate(g)
         require(photo.fx>0 && photo.fy>0)
         val ax=photo.width/(2.0*photo.fx);val ay=photo.height/(2.0*photo.fy)
@@ -24,14 +24,20 @@ object GaussianPlyUseCase {
         val cameraSpace=g.source==GaussianSource.DEPTH_SMALL_CAMERA
         fun nx(i:Int):Float = if(cameraSpace)((g.means[i*3]/g.means[i*3+2]-ox)/ax).toFloat() else g.means[i*3]/g.means[i*3+2]
         fun ny(i:Int):Float = if(cameraSpace)((g.means[i*3+1]/g.means[i*3+2]-oy)/ay).toFloat() else g.means[i*3+1]/g.means[i*3+2]
-        var keep=(0 until g.count).filter { i -> g.means[i*3+2]>0.03f && g.means[i*3+2]<100f && g.opacities[i]>.005f &&
-            (if(cameraSpace)abs(nx(i))<1f && abs(ny(i))<1f else abs(g.means[i*3])<g.means[i*3+2] && abs(g.means[i*3+1])<g.means[i*3+2]) }
-        if(keep.size>GaussianBudget.MAX_COUNT) {
-            val n=keep.size
-            val selected=GaussianBudget.select(FloatArray(n){if(cameraSpace).5f+.5f*nx(keep[it]) else .5f+.5f*g.means[keep[it]*3]/g.means[keep[it]*3+2]},
-                FloatArray(n){if(cameraSpace).5f+.5f*ny(keep[it]) else .5f+.5f*g.means[keep[it]*3+1]/g.means[keep[it]*3+2]},
-                FloatArray(n){g.means[keep[it]*3+2]},FloatArray(n){g.opacities[keep[it]]})
-            keep=selected.map{keep[it]}
+        val keep=if(nativeGrid) {
+            require(g.count==524288 && g.inputResolution==1024)
+            IntArray(g.count){it}
+        } else {
+            var keep=(0 until g.count).filter { i -> g.means[i*3+2]>0.03f && g.means[i*3+2]<100f && g.opacities[i]>.005f &&
+                (if(cameraSpace)abs(nx(i))<1f && abs(ny(i))<1f else abs(g.means[i*3])<g.means[i*3+2] && abs(g.means[i*3+1])<g.means[i*3+2]) }
+            if(keep.size>GaussianBudget.MAX_COUNT) {
+                val n=keep.size
+                val selected=GaussianBudget.select(FloatArray(n){if(cameraSpace).5f+.5f*nx(keep[it]) else .5f+.5f*g.means[keep[it]*3]/g.means[keep[it]*3+2]},
+                    FloatArray(n){if(cameraSpace).5f+.5f*ny(keep[it]) else .5f+.5f*g.means[keep[it]*3+1]/g.means[keep[it]*3+2]},
+                    FloatArray(n){g.means[keep[it]*3+2]},FloatArray(n){g.opacities[keep[it]]})
+                keep=selected.map{keep[it]}
+            }
+            keep.toIntArray()
         }
         require(keep.size>100) { "Too few valid Gaussians" }
         val provenance=if(cameraSpace)"DepthAnythingV2_Small_relative_depth" else "SHARP${g.inputResolution}_FP16_research_derivative"

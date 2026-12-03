@@ -43,20 +43,14 @@ object CaptureDiagnostics {
     @Volatile var attachedPath:String?=null
     @Volatile var fitVerified:Boolean=false
     @Volatile var previewLiveCount:Int=0
+    @Volatile var residentPreviewCount:Int=0
 }
 @Composable fun CaptureScreen() {
     val context=androidx.compose.ui.platform.LocalContext.current
     val app=context.applicationContext as com.example.spatialphoto.platform.SpatialApplication
     val vm:CaptureViewModel=viewModel(viewModelStoreOwner=app,factory=app.captureViewModelFactory)
     val state by vm.state.collectAsState()
-    val preferences=remember{app.getSharedPreferences("photo-guide",android.content.Context.MODE_PRIVATE)}
-    var firstUse by remember{mutableStateOf(!preferences.getBoolean("seen",false))}
-    var helpVisible by remember{mutableStateOf(firstUse)}
-    fun closeHelp() {
-        preferences.edit().putBoolean("seen",true).apply()
-        firstUse=false
-        helpVisible=false
-    }
+    var helpVisible by remember { mutableStateOf(false) }
     LaunchedEffect(state.cameraNeedsPermission) {
         if(state.cameraNeedsPermission)try {
             context.startActivity(android.content.Intent(context,com.example.spatialphoto.platform.CameraPermissionActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -111,7 +105,7 @@ object CaptureDiagnostics {
     Column(Modifier.fillMaxSize().then(pageMaterial).onSizeChanged{windowSize=it;CaptureDiagnostics.windowSize=it}) {
         val selected=state.selected
         if(helpVisible) {
-            PhotoHelp(firstUse,onClose={closeHelp()},onCapture={closeHelp();vm.onEvent(CaptureEvent.OpenCamera)})
+            PhotoHelp(onClose={helpVisible=false},onCapture={helpVisible=false;vm.onEvent(CaptureEvent.OpenCamera)})
         } else if(selected==null) {
             CaptureControls(state,vm::onEvent,onHelp={helpVisible=true})
             if(state.message.isNotBlank())Text(state.message,modifier=Modifier.padding(horizontal=32.dp),style=PicoTheme.typography.bodyMedium,color=PicoTheme.colorScheme.labelPrimary)
@@ -148,7 +142,7 @@ object CaptureDiagnostics {
                 customActions=listOf(CustomAccessibilityAction("上一张"){vm.onEvent(CaptureEvent.Browse(-1));true},CustomAccessibilityAction("下一张"){vm.onEvent(CaptureEvent.Browse(1));true})
             }
             if(!state.viewing3D)TitleBar(modifier=Modifier.fillMaxWidth(),titleAlignment=TitleAlignment.Center,
-                title={if(!state.viewing3D)Text(photoDate(selected))},
+                title={if(!state.viewing3D)Text(selected.title)},
                 leadingActions={IconButton(onClick={vm.onEvent(CaptureEvent.Back)},modifier=Modifier.size(48.dp),size=IconButtonDefaults.iconButtonSize(48.dp)){
                     Icon(PicoIcons.Outlined.ArrowLeft,if(state.viewing3D)"返回 2D 照片" else "返回相册",Modifier.size(24.dp))
                 }},
@@ -176,12 +170,11 @@ object CaptureDiagnostics {
                         alignment=AugmentContentAlignment.Center,
                         offset=DpOffset3D(0.dp,0.dp,-physicalLength.lengthToDp(photoRecessMeters,LengthUnit.Meters)),
                         enableMaterialBackground=false) {
-                        key(state.previewRevision) {
-                            WindowGaussianPreview(selected.scene!!.path,selected.photo,windowSize,
-                                {if(vm.state.value.previewRevision==state.previewRevision)vm.onEvent(CaptureEvent.Rendered)},{if(vm.state.value.previewRevision==state.previewRevision)vm.onEvent(CaptureEvent.RenderFailed(it))},
-                                Modifier.size(baseWidth*1.75f,baseHeight*1.75f),onSwipe={vm.onEvent(CaptureEvent.Browse(it))},
-                                presentationScale=1.75f)
-                        }
+                        val revision = state.previewRevision
+                        WindowGaussianPreview(selected.scene!!.path,selected.photo,revision,windowSize,
+                            {if(vm.state.value.previewRevision==revision)vm.onEvent(CaptureEvent.Rendered)},{if(vm.state.value.previewRevision==revision)vm.onEvent(CaptureEvent.RenderFailed(it))},
+                            Modifier.size(baseWidth*1.75f,baseHeight*1.75f),onSwipe={vm.onEvent(CaptureEvent.Browse(it))},
+                            presentationScale=1.75f)
                     }
                 }
                 // Keep controls in their own foreground companion. Peripheral native

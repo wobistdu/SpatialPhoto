@@ -14,6 +14,7 @@ data class PhotoItem(
     val displayTitle: String? = null,
     val builtInSample: Boolean = false,
 ) {
+    val title:String get()=displayTitle ?: if(photo.highDefinition)"高清空间照片" else "空间照片"
     val id: String get() = photo.path
     val waiting: Boolean get() = queued || previewQueued
     val processing: Boolean get() = progress != null && !waiting

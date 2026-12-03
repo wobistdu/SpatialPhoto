@@ -3,6 +3,7 @@ package com.example.spatialphoto.ui.capture
 import com.example.spatialphoto.domain.model.*
 
 data class CaptureUiState(
+    val highDefinition:Boolean=true,
     val cameraRequested:Boolean=false,
     val cameraSession:Long=0,
     val cameraStageAttached:Boolean=false,
@@ -34,6 +35,7 @@ data class CaptureUiState(
     val scene:GeneratedScene? get()=selected?.scene
 }
 sealed interface CaptureEvent {
+    data class SetHighDefinition(val enabled:Boolean):CaptureEvent
     data object OpenCamera:CaptureEvent
     data class CameraPermissionResult(val granted:Boolean):CaptureEvent
     data object CameraReady:CaptureEvent

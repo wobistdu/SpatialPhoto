@@ -34,6 +34,25 @@ class QueueStatusTest {
     @Before fun setup(){Dispatchers.setMain(StandardTestDispatcher())}
     @After fun teardown(){Dispatchers.resetMain()}
 
+    @Test fun mixedCapturesKeepTheirShutterQualityWhileWaiting()=runTest {
+        val fake=Fake()
+        val vm=CaptureViewModel(fake)
+        runCurrent()
+        assertTrue(vm.state.value.highDefinition)
+        vm.onEvent(CaptureEvent.Capture)
+        vm.onEvent(CaptureEvent.SetHighDefinition(false))
+        runCurrent()
+        vm.onEvent(CaptureEvent.Capture)
+        advanceUntilIdle()
+        val hd=vm.state.value.photos.single { it.id==photo(4).path }
+        val standard=vm.state.value.photos.single { it.id==photo(5).path }
+        assertTrue(hd.photo.highDefinition)
+        assertEquals("高清空间照片",hd.title)
+        assertFalse(standard.photo.highDefinition)
+        assertEquals("空间照片",standard.title)
+        assertTrue(hd.ready && standard.ready)
+        assertEquals(1,fake.maxActive)
+    }
     @Test fun threeExistingPhotosShowOneActiveAndTwoWaiting()=runTest {
         val fake=Fake();val vm=CaptureViewModel(fake);runCurrent()
         assertEquals(1,fake.active);assertEquals(1,vm.state.value.processingCount);assertEquals(2,vm.state.value.waitingCount)

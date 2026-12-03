@@ -1,6 +1,8 @@
 package com.example.spatialphoto.ui.capture.components
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,7 +24,6 @@ import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Camera3d
 import com.pico.spatial.ui.design.icons.outlined.Delete
-import com.pico.spatial.ui.design.icons.outlined.Ellipsis
 import com.pico.spatial.ui.design.icons.outlined.Download
 import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.menu.MenuItem
@@ -41,25 +42,48 @@ internal fun photoDate(item:PhotoItem):String {
     return SimpleDateFormat("M月d日 · HH:mm",Locale.CHINA).format(Date(stamp))
 }
 @Composable fun CaptureControls(state:CaptureUiState,onEvent:(CaptureEvent)->Unit,onHelp:()->Unit={}) {
+    var confirmHd by remember { mutableStateOf(false) }
+    if(confirmHd)AlertDialog(
+        onDismissRequest={confirmHd=false},
+        title={Text("启用高清重建？")},
+        content={Text("高清重建耗时更长，每张照片重建约 2～3 分钟，期间可以继续拍照。")},
+        buttons={
+            Row(horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                Button(onClick={confirmHd=false}){Text("取消")}
+                Button(onClick={confirmHd=false;onEvent(CaptureEvent.SetHighDefinition(true))}){Text("启用高清")}
+            }
+        })
     val exportEnabled=!state.exporting && !state.exportNeedsPermission && !state.loading && state.photos.isNotEmpty() && state.deletingIds.isEmpty()
     val captureEnabled=!state.cameraRequested && !state.cameraClosing && !state.cameraNeedsPermission && !state.savingPhoto && !state.loading && state.deletingIds.isEmpty()
+    val actionColors = galleryButtonColors()
     TitleBar(modifier=Modifier.fillMaxWidth(),titleAlignment=TitleAlignment.Center,
         title={Text(stringResource(R.string.app_name))},
-        leadingActions={Button(onClick=onHelp){Text("帮助")}},
-        trailingActions={Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            ContrastHover(enabled=exportEnabled) { hoverTarget ->
-            Button(onClick={onEvent(CaptureEvent.ExportAll)},modifier=hoverTarget,enabled=exportEnabled) {
-                Icon(PicoIcons.Outlined.Download,null,Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp));Text(if(state.exporting)"导出中…" else "全部导出")
+        leadingActions={
+            Button(onClick=onHelp,colors=actionColors){Text("帮助")}
+        },
+        trailingActions={
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.toggleable(value=state.highDefinition,role=Role.Checkbox,
+                    onValueChange={enabled->if(enabled)confirmHd=true else onEvent(CaptureEvent.SetHighDefinition(false))})
+                    .heightIn(min=48.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked=state.highDefinition,onCheckedChange=null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("高清重建",style=PicoTheme.typography.bodyMedium)
+                }
+                Button(onClick={onEvent(CaptureEvent.ExportAll)},enabled=exportEnabled,colors=actionColors) {
+                    Icon(PicoIcons.Outlined.Download,null,Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if(state.exporting)"导出中…" else "全部导出")
+                }
+                Button(onClick={onEvent(CaptureEvent.OpenCamera)},enabled=captureEnabled,colors=actionColors) {
+                    Icon(PicoIcons.Outlined.Camera3d,null,Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("拍照")
+                }
             }
-            }
-            ContrastHover(enabled=captureEnabled) { hoverTarget ->
-            Button(onClick={onEvent(CaptureEvent.OpenCamera)},modifier=hoverTarget,enabled=captureEnabled){
-            Icon(PicoIcons.Outlined.Camera3d,contentDescription=null,modifier=Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp));Text("拍照")
-        }}}})
+        })
     if(state.exportMessage.isNotBlank())Text(state.exportMessage,modifier=Modifier.padding(horizontal=32.dp,vertical=8.dp),style=PicoTheme.typography.bodySmall,color=PicoTheme.colorScheme.labelSecondary)
-    Row(Modifier.fillMaxWidth().padding(start=32.dp,end=32.dp,bottom=20.dp),verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start=32.dp,end=32.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically) {
         Text(if(state.photos.isEmpty())"相册" else if(state.photos.any{it.builtInSample})"照片与内置示例" else "最近拍摄",style=PicoTheme.typography.titleMedium,color=PicoTheme.colorScheme.labelPrimary,modifier=Modifier.weight(1f))
         val tasks=listOfNotNull(
             state.processingCount.takeIf{it>0}?.let{"$it 张处理中"},
@@ -98,8 +122,8 @@ internal fun photoDate(item:PhotoItem):String {
         item.progress?.contains("保存空间")==true->"正在保存空间照片 · 预计 99%"
         item.progress!=null->"正在重建 · 预计 ${item.percent ?: 1}%"
         item.error!=null->"重建未完成 · 可重试"
-        item.ready && item.builtInSample->"AI 生成 · 内置空间照片"
-        item.ready->if(item.scene!!.resolution>=768)"高清空间照片" else "空间照片"
+        item.ready && item.builtInSample->"AI 生成 · 内置高清空间照片"
+        item.ready->photoDate(item)
         else->"原始照片"
     }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -128,19 +152,12 @@ internal fun photoDate(item:PhotoItem):String {
     // hovering the photograph must not scale/move the ellipsis under the pointer.
     Column(modifier) {
         Box(Modifier.fillMaxWidth().aspectRatio(item.photo.width.toFloat()/item.photo.height)) {
-            SavedPhoto(item.photo.path,if(item.builtInSample)"AI 生成的国风人物图" else "拍摄的照片",
+            SavedPhoto(item.photo.path,if(item.builtInSample)"内置示例：${item.title}" else "拍摄的照片",
                 Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
                     .clickable(enabled=enabled && !menuOpen,onClick=onClick)
                     .semantics{contentDescription="查看照片 ${photoDate(item)}"},thumbnail=true)
-            // Keep the accepted size/layout. ContrastHover strengthens the faint
-            // default feedback; the native button keeps click, focus and semantics.
             Box(Modifier.align(Alignment.TopEnd).zIndex(1f).padding(8.dp)) {
-                ContrastHover(enabled=enabled) { hoverTarget ->
-                IconButton(onClick={menuOpen=true},enabled=enabled,modifier=Modifier.size(48.dp).then(hoverTarget),size=IconButtonDefaults.iconButtonSize(48.dp)) {
-                    if(enabled)Icon(PicoIcons.Outlined.Ellipsis,"照片选项 ${photoDate(item)}",Modifier.size(20.dp))
-                    else CircularProgressIndicator(Modifier.size(24.dp))
-                }
-                }
+                PhotoOptionsButton("照片选项 ${photoDate(item)}", enabled) { menuOpen = true }
                 if(menuOpen)Menu(onDismissRequest={menuOpen=false}) {
                     MenuItem(title={Text(if(deleteEnabled)"删除照片" else "导出中，暂不可删除")},
                         leadingIcon={Icon(PicoIcons.Outlined.Delete,null,Modifier.size(24.dp))},
@@ -149,7 +166,7 @@ internal fun photoDate(item:PhotoItem):String {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(photoDate(item),style=PicoTheme.typography.bodyMedium,color=PicoTheme.colorScheme.labelPrimary)
+        Text(item.title,style=PicoTheme.typography.bodyMedium,color=PicoTheme.colorScheme.labelPrimary)
         Spacer(Modifier.height(4.dp))
         PhotoStatus(item,queuePosition)
         Spacer(Modifier.height(8.dp))

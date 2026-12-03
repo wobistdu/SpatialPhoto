@@ -6,10 +6,10 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-struct Projected { float u,v,a,b,c,opacity,r,g,blue,z; };
+#include "refine.hpp"
 struct Link { int pixel; float weight; };
-std::vector<float> refine(const std::vector<Projected>& s,const std::vector<float>& target,int w,int h) {
-    if(w<=0||h<=0||w>960||h>960||target.size()!=size_t(w*h*3)||s.size()>300000)throw std::runtime_error("Invalid refinement input");
+std::vector<float> refine(const std::vector<Projected>& s,const std::vector<float>& target,int w,int h,int maxLinks) {
+    if(w<=0||h<=0||w>2048||h>2048||target.size()!=size_t(w*h*3)||s.size()>524288)throw std::runtime_error("Invalid refinement input");
     const int n=s.size();
     std::vector<int> order(n); for(int i=0;i<n;i++)order[i]=i;
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return s[a].z<s[b].z;});
@@ -29,7 +29,7 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
             if(q>9)continue;
             const float alpha=std::min(.99f,p.opacity*std::exp(-.5f*q));if(alpha<1.f/255)continue;
             const float weight=alpha*trans[i]; trans[i]*=1-alpha;
-            if(weight>1e-6f){if(++totalLinks>40000000)throw std::runtime_error("Photo refinement memory budget exceeded");links[id].push_back({i,weight});mass[id]+=weight;}
+            if(weight>1e-6f){if(++totalLinks>maxLinks)throw std::runtime_error("Photo refinement memory budget exceeded");links[id].push_back({i,weight});mass[id]+=weight;}
         }
     }
     // Twelve bounded, regularized Jacobi updates. Hidden points retain their original color.
@@ -74,7 +74,7 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_example_spatialphoto_data_repo
         if(env->ExceptionCheck())return nullptr;
         for(int c=0;c<4;c++)if(!std::isfinite(k[c])||(c<2&&k[c]<=0))throw std::runtime_error("Invalid calibration");
         for(int i=0;i<w*h;i++){target[i*3]=((image[i]>>16)&255)/255.f;target[i*3+1]=((image[i]>>8)&255)/255.f;target[i*3+2]=(image[i]&255)/255.f;}
-        auto projected=project(rows.data(),length/14,k);auto colors=refine(projected,target,w,h);
+        auto projected=project(rows.data(),length/14,k);auto colors=refine(projected,target,w,h,40000000);
         jfloatArray result=env->NewFloatArray(colors.size());if(result)env->SetFloatArrayRegion(result,0,colors.size(),colors.data());return result;
     } catch(const std::exception&e){env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),e.what());return nullptr;}
 }

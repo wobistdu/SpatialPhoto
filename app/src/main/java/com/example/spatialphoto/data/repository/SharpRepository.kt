@@ -30,7 +30,6 @@ class OnnxSharpRepository(private val context: Context, private val idleTimeoutM
         require(resolution in listOf(512,768));require(intraOpThreads in 1..8)
         require(!BuildConfig.WEIGHT_ONLY_MODEL || resolution==768) { "W8 candidate supports 768 only" }
     }
-    private val modelName=if(BuildConfig.WEIGHT_ONLY_MODEL)"sharp-w8.onnx" else if(resolution==768)"sharp-hd.onnx" else "sharp-fp16.onnx"
     private val mutex = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var idleRelease: Job? = null
@@ -41,7 +40,7 @@ class OnnxSharpRepository(private val context: Context, private val idleTimeoutM
     data class PredictionTiming(val reused: Boolean, val prepareMs: Long, val loadMs: Long,
         val preprocessMs: Long, val inferenceMs: Long, val readbackMs: Long, val totalMs: Long)
 
-    private class LoadedSession(val options: OrtSession.SessionOptions, val session: OrtSession) : Closeable {
+    private class LoadedSession(val modelName:String, val options: OrtSession.SessionOptions, val session: OrtSession) : Closeable {
         override fun close() { try { session.close() } finally { options.close() } }
     }
 
@@ -60,14 +59,28 @@ class OnnxSharpRepository(private val context: Context, private val idleTimeoutM
         try { withContext(Dispatchers.IO) {
             val started = SystemClock.elapsedRealtime()
             val env = OrtEnvironment.getEnvironment()
+            val inputSize=if(photo.highDefinition)1024 else resolution
+            val useW8=BuildConfig.WEIGHT_ONLY_MODEL && !photo.highDefinition
+            val modelName=when {
+                photo.highDefinition -> "sharp-1024.onnx"
+                useW8 -> "sharp-w8.onnx"
+                resolution==768 -> "sharp-hd.onnx"
+                else -> "sharp-fp16.onnx"
+            }
+            if(loaded?.modelName!=modelName){
+                loaded?.close()
+                loaded=null
+            }
             val reused = loaded != null
             val root = File(context.filesDir, "models").apply { mkdirs() }
-            val assets=if(BuildConfig.WEIGHT_ONLY_MODEL)listOf(modelName,"$modelName.data") else if(resolution==512)listOf(modelName,"sharp-fp16.onnx.data") else listOf(modelName,"$modelName.data","sharp-fp16.onnx.data")
+            val assets=if(useW8)listOf(modelName,"$modelName.data") else if(inputSize==512)listOf(modelName,"sharp-fp16.onnx.data") else listOf(modelName,"$modelName.data","sharp-fp16.onnx.data")
             val expectedSizes=assets.associateWith { name ->
                 when(name) {
                     "sharp-w8.onnx" -> BuildConfig.WEIGHT_ONLY_GRAPH_BYTES
                     "sharp-w8.onnx.data" -> BuildConfig.WEIGHT_ONLY_DATA_BYTES
                     "sharp-fp16.onnx" -> 7377195L
+                    "sharp-1024.onnx" -> 7380569L
+                    "sharp-1024.onnx.data" -> 2101248L
                     "sharp-hd.onnx.data" -> 1183744L
                     "sharp-hd.onnx" -> 7380493L
                     "sharp-fp16.onnx.data" -> 1306323328L
@@ -115,7 +128,7 @@ class OnnxSharpRepository(private val context: Context, private val idleTimeoutM
                     options.setCPUArenaAllocator(false)
                     options.setMemoryPatternOptimization(false)
                     options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                    loaded = LoadedSession(options, env.createSession(File(root,modelName).absolutePath, options))
+                    loaded = LoadedSession(modelName, options, env.createSession(File(root,modelName).absolutePath, options))
                 } catch (t: Throwable) { options.close(); throw t }
             }
             val session = checkNotNull(loaded).session
@@ -125,9 +138,9 @@ class OnnxSharpRepository(private val context: Context, private val idleTimeoutM
             val rgb = try {
                 val pixels = IntArray(original.width*original.height)
                 original.getPixels(pixels,0,original.width,0,0,original.width,original.height)
-                SharpImageUseCase.resizeAlignCorners(pixels,original.width,original.height,resolution)
+                SharpImageUseCase.resizeAlignCorners(pixels,original.width,original.height,inputSize)
             } finally { original.recycle() }
-            OnnxTensor.createTensor(env,FloatBuffer.wrap(rgb),longArrayOf(1,3,resolution.toLong(),resolution.toLong())).use { image ->
+            OnnxTensor.createTensor(env,FloatBuffer.wrap(rgb),longArrayOf(1,3,inputSize.toLong(),inputSize.toLong())).use { image ->
                 OnnxTensor.createTensor(env,FloatBuffer.wrap(floatArrayOf(photo.fx/photo.width)),longArrayOf(1)).use { focal ->
                     coroutineContext.ensureActive()
                     progress("正在端上重建空间照片…")

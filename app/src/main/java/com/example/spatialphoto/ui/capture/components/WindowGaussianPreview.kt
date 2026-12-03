@@ -9,6 +9,7 @@ import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Vector3
@@ -25,7 +26,7 @@ import java.io.File
 // Owner-local SDK units are metres; preserve the baseline inset before moving the companion.
 private const val PHOTO_FRONT_GAP = .012f
 
-/** Native resources belong to exactly one visible photo, including cancellation paths. */
+/** One native Gaussian and its hit target share a single visibility/lifetime owner. */
 private class NativePhotoScene : AutoCloseable {
     var owner: Entity? = null
     var model: Entity? = null
@@ -34,7 +35,15 @@ private class NativePhotoScene : AutoCloseable {
     var hitShape:ShapeResource?=null
     var hitPhysics:PhysicsMaterialResource?=null
     var sizes: Pair<IntSize, IntSize>? = null
-    var counted = false
+    var reportedRevision = -1L
+    private var counted = false
+
+    fun show(visible: Boolean) {
+        if (visible == counted) return
+        owner!!.enabled = visible
+        counted = visible
+        CaptureDiagnostics.previewLiveCount += if (visible) 1 else -1
+    }
     var closed = false
         private set
 
@@ -61,14 +70,19 @@ private class NativePhotoScene : AutoCloseable {
 @Composable internal fun WindowGaussianPreview(
     path: String,
     photo: CapturePhoto,
+    revision: Long,
     windowSize: IntSize,
     onAttached: () -> Unit,
     onFailed: (String) -> Unit,
     modifier: Modifier = Modifier,
     onSwipe:(Int)->Unit={},
     presentationScale:Float=1f,
-) = key(path) {
-    val scene = remember { NativePhotoScene() }
+) {
+    // A session owns at most the visible photo and its most recently visited neighbour.
+    // Keep the component attached while hidden so the SDK retains its prepared depth asset.
+    val scenes = remember { LinkedHashMap<String, NativePhotoScene>() }
+    var container by remember { mutableStateOf<SpatialViewContent?>(null) }
+    var active by remember { mutableStateOf<NativePhotoScene?>(null) }
     val context=LocalContext.current
     val browse by rememberUpdatedState(onSwipe)
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -76,11 +90,63 @@ private class NativePhotoScene : AutoCloseable {
     val failed by rememberUpdatedState(onFailed)
     DisposableEffect(Unit) {
         onDispose {
-            scene.close()
-            if (CaptureDiagnostics.attachedPath == path) {
-                CaptureDiagnostics.attachedPath = null
-                CaptureDiagnostics.fitVerified = false
+            scenes.values.forEach { it.close() }
+            scenes.clear()
+            CaptureDiagnostics.residentPreviewCount = 0
+            CaptureDiagnostics.attachedPath = null
+            CaptureDiagnostics.fitVerified = false
+        }
+    }
+    LaunchedEffect(container, path, revision) {
+        val content = container ?: return@LaunchedEffect
+        var pending: NativePhotoScene? = null
+        try {
+            val cached = scenes.remove(path)
+            val next = cached ?: run {
+                if (scenes.size == 2) {
+                    val oldest = scenes.entries.first()
+                    scenes.remove(oldest.key)
+                    oldest.value.close()
+                    CaptureDiagnostics.residentPreviewCount = scenes.size
+                }
+                val scene = NativePhotoScene()
+                pending = scene
+                val job = currentCoroutineContext()
+                withContext(Dispatchers.IO) {
+                    val refined = com.example.spatialphoto.data.repository.PhotoColorRefinement.prepare(File(path), photo) { job.ensureActive() }
+                    val derived = WindowPhotoGeometry.prepare(refined, photo) { job.ensureActive() }
+                    job.ensureActive()
+                    scene.resource = GaussianSplattingResource(derived.absolutePath, LoadType.FROM_STORAGE)
+                }
+                job.ensureActive()
+                val owner = Entity().also { scene.owner = it }
+                owner.enabled = false
+                content.addEntity(owner)
+                val model = Entity().also { scene.model = it; owner.addChild(it) }
+                model.components[GaussianSplattingComponent::class.java] = GaussianSplattingComponent().apply {
+                    gaussianSplattingResource = scene.resource
+                    enablePerformanceMode = true
+                }
+                scene.hitPhysics = PhysicsMaterialResource()
+                scene.hitTarget = Entity().also { target ->
+                    owner.addChild(target)
+                    target.components[InteractableComponent::class.java] = InteractableComponent()
+                }
+                scene
             }
+            scenes[path] = next
+            CaptureDiagnostics.residentPreviewCount = scenes.size
+            pending = null
+            if (active !== next) active?.show(false)
+            next.show(true)
+            active = next
+            android.util.Log.i("SpatialPhoto", "NATIVE_WINDOW_GAUSSIAN_READY path=$path reused=${cached != null} resident=${scenes.size}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            failed(error.message ?: "3D照片加载失败")
+        } finally {
+            pending?.close()
         }
     }
     SpatialView(
@@ -91,48 +157,20 @@ private class NativePhotoScene : AutoCloseable {
                 onDragEnd={if(abs(horizontal)>72.dp.toPx())browse(if(horizontal<0)1 else -1)},
                 onDragCancel={horizontal=0f}) { value->horizontal+=value.dragAmount.x }
         },
-        initial = initial@{ content, _ ->
-            // Keep a strong pending reference across withContext's cancellable dispatch back.
-            var pending: GaussianSplattingResource? = null
-            try {
-                val job = currentCoroutineContext()
-                withContext(Dispatchers.IO) {
-                    val refined = com.example.spatialphoto.data.repository.PhotoColorRefinement.prepare(File(path),photo) { job.ensureActive() }
-                    val derived = WindowPhotoGeometry.prepare(refined, photo) { job.ensureActive() }
-                    job.ensureActive()
-                    pending = GaussianSplattingResource(derived.absolutePath, LoadType.FROM_STORAGE)
-                }
-                job.ensureActive()
-                if (scene.closed) return@initial
-                scene.resource = pending
-                pending = null
-                val owner = Entity().also { scene.owner = it; content.addEntity(it) }
-                val model = Entity().also { scene.model = it; owner.addChild(it) }
-                model.components[GaussianSplattingComponent::class.java] = GaussianSplattingComponent().apply {
-                    gaussianSplattingResource = scene.resource
-                    enablePerformanceMode = false
-                }
-                scene.hitPhysics=PhysicsMaterialResource()
-                scene.hitTarget=Entity().also { target->
-                    owner.addChild(target)
-                    target.components[InteractableComponent::class.java]=InteractableComponent()
-                }
-                scene.counted = true
-                CaptureDiagnostics.previewLiveCount++
-                android.util.Log.i("SpatialPhoto", "NATIVE_WINDOW_GAUSSIAN_READY path=$path sourceUnchanged=true noRenderTexture=true")
-            } catch (cancelled: CancellationException) {
-                scene.close()
-                throw cancelled
-            } catch (error: Exception) {
-                scene.close()
-                failed(error.message ?: "3D照片加载失败")
-            } finally {
-                pending?.close()
-            }
-        },
+        initial = { content, _ -> container = content },
         update = update@{ content, _ ->
+            val scene = active ?: return@update
+            if (scenes[path] !== scene || scene.closed || windowSize == IntSize.Zero || viewSize == IntSize.Zero) return@update
+            if (scene.sizes == (windowSize to viewSize)) {
+                if (scene.reportedRevision != revision) {
+                    scene.reportedRevision = revision
+                    CaptureDiagnostics.attachedPath = path
+                    CaptureDiagnostics.fitVerified = true
+                    attached()
+                }
+                return@update
+            }
             val model = scene.model ?: return@update
-            if (windowSize == IntSize.Zero || viewSize == IntSize.Zero || scene.sizes == (windowSize to viewSize)) return@update
             try {
                 val corner = content.convertPosition(Vector3.ZERO, ViewCoordinateSpace.Local, content.localSpatialCoordinateSpace)
                 val half = Vector3(abs(corner.x), abs(corner.y), abs(corner.z))
@@ -181,6 +219,7 @@ private class NativePhotoScene : AutoCloseable {
                 scene.hitTarget!!.components[CollisionComponent::class.java]=CollisionComponent(collisionShape=listOf(shape),physicsMaterial=scene.hitPhysics!!)
                 scene.hitTarget!!.components[TransformComponent::class.java]!!.setPosition(bounds.center)
                 oldShape?.close()
+                scene.reportedRevision = revision
                 scene.sizes = windowSize to viewSize
                 CaptureDiagnostics.attachedPath = path
                 CaptureDiagnostics.fitVerified = true

@@ -6,7 +6,7 @@ PICO 头显上的单图空间重建研究应用。在 Fullspace 取景拍照，�
 
 本项目使用 Apple 研究项目 [SHARP](https://github.com/apple-aiml-research/ml-sharp) 的模型及权重，感谢 SHARP 作者的研究工作。相关论文为 [Sharp Monocular View Synthesis in Less Than a Second](https://arxiv.org/abs/2512.10685)。
 
-随附模型是基于 SHARP 的实验性衍生版本，经过 768 输入适配、ONNX 导出和 W8 权重量化。上游来源、权重及修改记录见 [模型来源说明](app/src/main/assets/models/NOTICE.txt) 和 [W8 变更记录](app/src/main/assets/models/W8_CHANGES.txt)。
+随附模型是基于 SHARP 的实验性衍生版本，包括 768 W8 普通模式和 1024 FP16 高清模式，均已导出为 ONNX。上游来源、权重及修改记录见 [模型来源说明](app/src/main/assets/models/NOTICE.txt) 和 [W8 变更记录](app/src/main/assets/models/W8_CHANGES.txt)。
 
 Apple Machine Learning Research Model is licensed under the Apple Machine Learning Research Model License Agreement. 完整条款见 [Apple 模型许可](app/src/main/assets/models/LICENSE_MODEL)。模型及其衍生版本仅供许可规定的非商业科学研究和学术活动，许可排除商业利用和产品开发。Apple 的 [SHARP 代码许可](https://github.com/apple-aiml-research/ml-sharp/blob/main/LICENSE) 和 [第三方致谢](https://github.com/apple-aiml-research/ml-sharp/blob/main/ACKNOWLEDGEMENTS) 可在上游查看。
 
@@ -20,8 +20,8 @@ Apple Machine Learning Research Model is licensed under the Apple Machine Learni
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-默认构建 VibeLab 应用 com.example.spatialphoto，版本 0.35-w8（35）。同一套源码可用 -PlocalW8=true 构建 com.example.spatialphoto.w8，对应已验收的本地相册。两个包使用独立的私有存储。
+默认构建 VibeLab 应用 com.example.spatialphoto，当前版本为 0.54（54）。同一套源码可用 -PlocalW8=true 构建 com.example.spatialphoto.w8，对应已验收的本地相册。两个包使用独立的私有存储。
 
 ## 模型与资产
 
-768 像素输入，最多 250,000 个高斯。CPU 运行 ONNX Runtime。model-weights 下按序存放 W8 权重分片，Gradle 在生成 APK 前还原并验证模型图与完整权重的 SHA-256。图、权重许可及变更说明在 app/src/main/assets/models。商店封面、详情图和图标在 release-assets。
+首次使用默认勾选「高清重建」。高清使用 1024 FP16、自适应合并与规整裁边，最多 330,000 点；取消勾选后，新拍照片使用 768 W8，最多 250,000 点。相册预装 2 张 AI 生成的高清场景示例（珊瑚潜航、荒漠观星台）及其窗口预览，首次打开即可浏览。普通和高清预览均启用 PICO 性能模式。重建选项随快门写入照片，队列恢复和重试均沿用。CPU 运行 ONNX Runtime。model-weights 下按序存放两套模型的权重分片，Gradle 在生成 APK 前还原并验证模型图与完整权重的 SHA-256。图、权重许可及变更说明在 app/src/main/assets/models。商店封面、详情图和图标在 release-assets。

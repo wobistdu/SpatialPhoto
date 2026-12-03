@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(photo_refine LANGUAGES CXX)
-add_library(photo_refine SHARED photo_refine.cpp)
+add_library(photo_refine SHARED photo_refine.cpp visibility_merge.cpp)
 target_compile_features(photo_refine PRIVATE cxx_std_17)
 target_compile_options(photo_refine PRIVATE -O3 -Wall -Wextra)
+target_link_libraries(photo_refine log)

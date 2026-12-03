@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.spatialphoto.domain.model.CapturePhoto
 import com.example.spatialphoto.domain.usecase.AdaptivePhotoSampling
 import java.io.File
+import com.example.spatialphoto.domain.model.ReconstructionQuality.HD_MAX_GAUSSIANS
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -25,7 +26,8 @@ object PhotoColorRefinement {
     fun prepare(source:File,photo:CapturePhoto,checkCancelled:()->Unit={}):File {
         checkCancelled()
         val started=SystemClock.elapsedRealtime()
-        require(source.length() in 1..(300000L*56+4096))
+        require(source.length() in 1..(HD_MAX_GAUSSIANS*56L+4096))
+        if(VisibilityMerge.isFinished(source))return source
         val budgeted=com.example.spatialphoto.domain.usecase.GaussianBudget.prepare(source,photo,checkCancelled)
         val bytes=budgeted.readBytes()
         val relativeDepth=String(bytes,0,minOf(256,bytes.size),Charsets.US_ASCII)

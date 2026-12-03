@@ -22,7 +22,9 @@ interface PhotoLibraryRepository {
 class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryRepository {
     override suspend fun list(): List<PhotoItem> = withContext(Dispatchers.IO) {
         captures.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".deleted-") && File(it,"photo.png").length()>0 }
-            ?.sortedByDescending { it.name }?.mapNotNull { dir ->
+            ?.sortedByDescending { dir ->
+                dir.name.removePrefix("photo-").toLongOrNull() ?: File(dir, "camera.json").lastModified()
+            }?.mapNotNull { dir ->
                 try {
                     val meta=JSONObject(File(dir,"camera.json").readText())
                     val array=meta.getJSONArray("intrinsics")
@@ -34,11 +36,11 @@ class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryReposi
                     val w=meta.getInt("width");val h=meta.getInt("height")
                     val cx=if(row)k[2] else k[6];val cy=if(row)k[5] else k[7]
                     require(w>0 && h>0 && k[0]>0 && k[4]>0 && cx in 0f..w.toFloat() && cy in 0f..h.toFloat())
-                    val photo=CapturePhoto(File(dir,"photo.png").absolutePath,w,h,k[0],k[4],cx,cy)
+                    val photo=CapturePhoto(File(dir,"photo.png").absolutePath,w,h,k[0],k[4],cx,cy,meta.optBoolean("highDefinition",false))
                     val json=File(dir,"scene.json");val ply=File(dir,"scene.ply")
                     val scene=if(json.isFile && ply.isFile) {
                         val s=JSONObject(json.readText());val count=s.getInt("count")
-                        require(count in 101..300000)
+                        require(count in 101..ReconstructionQuality.HD_MAX_GAUSSIANS)
                         val header=ply.inputStream().use { input ->
                             val bytes=ByteArray(4096);val n=input.read(bytes)
                             require(n>0);String(bytes,0,n,Charsets.US_ASCII).substringBefore("end_header\n")+"end_header\n"
@@ -77,7 +79,7 @@ class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryReposi
             .put("resolution",scene.resolution)
             .put("source",scene.source.name)
             .put("backend",if(scene.source==GaussianSource.DEPTH_SMALL_CAMERA)"ORT_CPU_DEPTH_ANYTHING_V2_SMALL_FP32_RELATIVE"
-                else "ORT_CPU_SHARP${scene.resolution}_${if(BuildConfig.WEIGHT_ONLY_MODEL)"W8" else "FP16"}").toString())
+                else "ORT_CPU_SHARP${scene.resolution}_${if(!photo.highDefinition && BuildConfig.WEIGHT_ONLY_MODEL)"W8" else "FP16"}").toString())
         check(partial.renameTo(target)){"场景元数据保存失败"}
         File(dir,"queued").delete()
         File(dir,"reconstruction-error.txt").delete()

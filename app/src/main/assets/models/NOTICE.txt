@@ -8,3 +8,5 @@ Still approximately 700 million parameters. No distillation or retraining was pe
 Research purposes only. License excludes commercial exploitation, product development, and use in commercial products/services. Merely calling an app an internal demo is not an exemption. Redistribution or commercial product work requires appropriate additional rights; the experimental-camera consent does not grant Apple rights.
 
 SHARP768 FP16 (0.9): predictor input 768, patch/image ViT input 192, interpolated position embeddings, no patch overlap, same original checkpoint and FP16/FP32 IO convention. Shares 1,305,532,800 byte-identical tensor bytes with SHARP512; adds 1,183,744 bytes in sharp-hd.onnx.data. Default inference remains ORT CPU. Model provenance and license above also apply to this derivative.
+
+Optional HD mode uses the 1024 FP16 SHARP derivative from the same checkpoint and license. It predicts 524,288 Gaussians, fits capture colors, merges overlapping points and removes off-frame centers to retain up to 330,000 Gaussians.
