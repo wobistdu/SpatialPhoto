@@ -10,7 +10,7 @@ import kotlinx.coroutines.*
 import org.junit.Test
 
 class QualitySelectionDeviceTest {
-    @Test fun confirmCancelAndUncheck()=runBlocking {
+    @Test fun libraryHasNoQualitySelector()=runBlocking {
         val inst=InstrumentationRegistry.getInstrumentation()
         val ctx=inst.targetContext
         ctx.startActivity(Intent(ctx,LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -28,37 +28,9 @@ class QualitySelectionDeviceTest {
             for(i in 0 until windows.size())for(w in windows.valueAt(i))find(w.root,label)?.let{return it}
             return find(ui.rootInActiveWindow,label)
         }
-        suspend fun tap(label:String) {
-            withTimeout(12000) {
-                while(true){
-                    var node=locate(label)
-                    while(node!=null) {
-                        if(node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return@withTimeout
-                        node=node.parent
-                    }
-                    delay(150)
-                }
-            }
-            delay(300)
-        }
-        if(locate("进入相册")!=null)tap("进入相册")
-        val initial=vm.state.value.highDefinition
-        try {
-            if(initial)tap("高清重建")
-            tap("高清重建")
-            check(!vm.state.value.highDefinition)
-            withTimeout(5000) {
-                while (locate("高清重建耗时更长，每张照片重建约 2～3 分钟，期间可以继续拍照。") == null) delay(100)
-            }
-            tap("取消")
-            check(!vm.state.value.highDefinition)
-            tap("高清重建")
-            tap("启用高清")
-            check(vm.state.value.highDefinition)
-            tap("高清重建")
-            check(!vm.state.value.highDefinition && locate("启用高清重建？")==null)
-        } finally {
-            inst.runOnMainSync{vm.onEvent(CaptureEvent.SetHighDefinition(initial))}
-        }
+        withTimeout(15000) { while(locate("照片库")==null)delay(100) }
+        check(locate("高清重建")==null)
+        check(locate("照片与内置示例")==null)
+        check(vm.state.value.photos.filter{it.builtInSample}.all{it.title=="内置空间照片"})
     }
 }

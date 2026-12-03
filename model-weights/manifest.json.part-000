@@ -1,0 +1,346 @@
+{
+  "parts": [
+    {
+      "file": "sharp-part-00.onnx",
+      "start": 0,
+      "end": 180,
+      "inputs": [
+        "disparity_factor",
+        "image"
+      ],
+      "outputs": [
+        "add_133",
+        "add_6",
+        "image_cast_to_node_cat_25",
+        "linear_10",
+        "log_2",
+        "ones_like_1",
+        "unsqueeze_2",
+        "upsample_bilinear2d_1",
+        "val_634"
+      ],
+      "weightBytes": 70390204
+    },
+    {
+      "file": "sharp-part-01.onnx",
+      "start": 180,
+      "end": 322,
+      "inputs": [
+        "add_6",
+        "linear_10",
+        "val_634"
+      ],
+      "outputs": [
+        "add_13",
+        "add_14",
+        "layer_norm_13"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-02.onnx",
+      "start": 322,
+      "end": 465,
+      "inputs": [
+        "add_14",
+        "layer_norm_13"
+      ],
+      "outputs": [
+        "add_21",
+        "view_22"
+      ],
+      "weightBytes": 98680992
+    },
+    {
+      "file": "sharp-part-03.onnx",
+      "start": 465,
+      "end": 593,
+      "inputs": [
+        "add_21",
+        "view_22"
+      ],
+      "outputs": [
+        "add_25",
+        "add_29",
+        "layer_norm_28"
+      ],
+      "weightBytes": 94488736
+    },
+    {
+      "file": "sharp-part-04.onnx",
+      "start": 593,
+      "end": 736,
+      "inputs": [
+        "add_29",
+        "layer_norm_28"
+      ],
+      "outputs": [
+        "add_36",
+        "gelu_17"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-05.onnx",
+      "start": 736,
+      "end": 877,
+      "inputs": [
+        "add_36",
+        "gelu_17"
+      ],
+      "outputs": [
+        "add_44",
+        "layer_norm_43"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-06.onnx",
+      "start": 877,
+      "end": 1057,
+      "inputs": [
+        "add_13",
+        "add_25",
+        "add_44",
+        "layer_norm_43",
+        "upsample_bilinear2d_1"
+      ],
+      "outputs": [
+        "add_50",
+        "cat_13",
+        "cat_18",
+        "cat_21",
+        "cat_8",
+        "getitem_75",
+        "permute_27",
+        "split_with_sizes_split_2"
+      ],
+      "weightBytes": 75592072
+    },
+    {
+      "file": "sharp-part-07.onnx",
+      "start": 1057,
+      "end": 1199,
+      "inputs": [
+        "add_50",
+        "getitem_75",
+        "permute_27"
+      ],
+      "outputs": [
+        "add_58",
+        "layer_norm_57"
+      ],
+      "weightBytes": 94488736
+    },
+    {
+      "file": "sharp-part-08.onnx",
+      "start": 1199,
+      "end": 1342,
+      "inputs": [
+        "add_58",
+        "layer_norm_57"
+      ],
+      "outputs": [
+        "add_65",
+        "gelu_31"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-09.onnx",
+      "start": 1342,
+      "end": 1483,
+      "inputs": [
+        "add_65",
+        "gelu_31"
+      ],
+      "outputs": [
+        "add_73",
+        "layer_norm_72"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-10.onnx",
+      "start": 1483,
+      "end": 1626,
+      "inputs": [
+        "add_73",
+        "layer_norm_72"
+      ],
+      "outputs": [
+        "add_80",
+        "view_84"
+      ],
+      "weightBytes": 98680992
+    },
+    {
+      "file": "sharp-part-11.onnx",
+      "start": 1626,
+      "end": 1754,
+      "inputs": [
+        "add_80",
+        "view_84"
+      ],
+      "outputs": [
+        "add_88",
+        "layer_norm_87"
+      ],
+      "weightBytes": 94488736
+    },
+    {
+      "file": "sharp-part-12.onnx",
+      "start": 1754,
+      "end": 1897,
+      "inputs": [
+        "add_88",
+        "layer_norm_87"
+      ],
+      "outputs": [
+        "add_95",
+        "gelu_46"
+      ],
+      "weightBytes": 92389536
+    },
+    {
+      "file": "sharp-part-13.onnx",
+      "start": 1897,
+      "end": 1994,
+      "inputs": [
+        "add_95",
+        "cat_13",
+        "cat_18",
+        "cat_21",
+        "cat_8",
+        "gelu_46",
+        "split_with_sizes_split_2"
+      ],
+      "outputs": [
+        "conv2d_23",
+        "conv2d_7",
+        "convolution_2",
+        "convolution_4",
+        "convolution_5",
+        "convolution_6"
+      ],
+      "weightBytes": 99533512
+    },
+    {
+      "file": "sharp-part-14.onnx",
+      "start": 1994,
+      "end": 2174,
+      "inputs": [
+        "conv2d_23",
+        "conv2d_7",
+        "convolution_2",
+        "convolution_4",
+        "convolution_5",
+        "convolution_6",
+        "image_cast_to_node_cat_25",
+        "ones_like_1",
+        "unsqueeze_2"
+      ],
+      "outputs": [
+        "add_131",
+        "cat_24",
+        "mul_104",
+        "reciprocal_1",
+        "relu_47",
+        "val_4751"
+      ],
+      "weightBytes": 26875482
+    },
+    {
+      "file": "sharp-part-15.onnx",
+      "start": 2174,
+      "end": 2270,
+      "inputs": [
+        "add_131",
+        "add_133",
+        "cat_24",
+        "log_2",
+        "mul_104",
+        "reciprocal_1",
+        "relu_47",
+        "val_4751"
+      ],
+      "outputs": [
+        "colors",
+        "means",
+        "opacities",
+        "quaternions",
+        "scales"
+      ],
+      "weightBytes": 306640
+    }
+  ],
+  "lastUse": {
+    "disparity_factor": 0,
+    "image": 0,
+    "add_6": 1,
+    "linear_10": 1,
+    "val_634": 1,
+    "add_14": 2,
+    "layer_norm_13": 2,
+    "add_21": 3,
+    "view_22": 3,
+    "add_29": 4,
+    "layer_norm_28": 4,
+    "add_36": 5,
+    "gelu_17": 5,
+    "add_13": 6,
+    "add_25": 6,
+    "add_44": 6,
+    "layer_norm_43": 6,
+    "upsample_bilinear2d_1": 6,
+    "add_50": 7,
+    "getitem_75": 7,
+    "permute_27": 7,
+    "add_58": 8,
+    "layer_norm_57": 8,
+    "add_65": 9,
+    "gelu_31": 9,
+    "add_73": 10,
+    "layer_norm_72": 10,
+    "add_80": 11,
+    "view_84": 11,
+    "add_88": 12,
+    "layer_norm_87": 12,
+    "add_95": 13,
+    "cat_13": 13,
+    "cat_18": 13,
+    "cat_21": 13,
+    "cat_8": 13,
+    "gelu_46": 13,
+    "split_with_sizes_split_2": 13,
+    "conv2d_23": 14,
+    "conv2d_7": 14,
+    "convolution_2": 14,
+    "convolution_4": 14,
+    "convolution_5": 14,
+    "convolution_6": 14,
+    "image_cast_to_node_cat_25": 14,
+    "ones_like_1": 14,
+    "unsqueeze_2": 14,
+    "add_131": 15,
+    "add_133": 15,
+    "cat_24": 15,
+    "log_2": 15,
+    "mul_104": 15,
+    "reciprocal_1": 15,
+    "relu_47": 15,
+    "val_4751": 15,
+    "colors": 16,
+    "quaternions": 16,
+    "means": 16,
+    "scales": 16,
+    "opacities": 16
+  },
+  "outputs": [
+    "means",
+    "scales",
+    "quaternions",
+    "colors",
+    "opacities"
+  ]
+}

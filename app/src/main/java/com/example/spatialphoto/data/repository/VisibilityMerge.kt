@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import com.example.spatialphoto.domain.model.ReconstructionQuality.HD_MAX_GAUSSIANS
 import com.example.spatialphoto.domain.model.CapturePhoto
 import java.io.File
+import java.util.function.IntConsumer
+import com.example.spatialphoto.domain.usecase.ReconstructionProgressProfile
 
 /** Canonical metric PLY shared by export and Shared Space window preparation. */
 internal object VisibilityMerge {
@@ -11,9 +13,9 @@ internal object VisibilityMerge {
     internal const val FRAMED_MARKER="comment SpatialPhoto_SHARP1024_visibility_merge_framed_v2"
     private const val LEGACY_COUNT=300000
     init { System.loadLibrary("photo_refine") }
-    private external fun merge(raw:String, output:String, pixels:IntArray, w:Int, h:Int, calibration:FloatArray):Int
+    private external fun merge(raw:String, output:String, pixels:IntArray, w:Int, h:Int, calibration:FloatArray, stage:IntConsumer):Int
 
-    fun write(raw:File,photo:CapturePhoto,file:File):Int {
+    fun write(raw:File,photo:CapturePhoto,file:File, progress:(String)->Unit = {}):Int {
         val bitmap=requireNotNull(BitmapFactory.decodeFile(photo.path)){"原始照片读取失败"}
         val pixels=try {
             require(bitmap.width==photo.width && bitmap.height==photo.height)
@@ -22,7 +24,9 @@ internal object VisibilityMerge {
         val partial=File(file.parentFile,file.name+".merge.partial")
         try {
             val count=merge(raw.absolutePath, partial.absolutePath,pixels,photo.width,photo.height,
-                floatArrayOf(photo.fx,photo.fy,photo.cx,photo.cy))
+                floatArrayOf(photo.fx,photo.fy,photo.cx,photo.cy)) { stage ->
+                progress(ReconstructionProgressProfile.nativePhases[stage])
+            }
             check(count in 101..HD_MAX_GAUSSIANS && isFinished(partial,count)){"合并点数或文件校验失败"}
             check(partial.renameTo(file)){"空间照片保存失败"}
             return count

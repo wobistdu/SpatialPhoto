@@ -1,10 +1,12 @@
 #include "refine.hpp"
+#include "two_workers.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <queue>
@@ -84,11 +86,25 @@ std::vector<Visible> sample(const std::vector<Splat>& splats,const std::vector<i
 int protectBackground(std::vector<Splat>& splats,const float* k,int w,int h,double offset){
     std::vector<int> order(splats.size());std::iota(order.begin(),order.end(),0);
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return splats[a].pos[2]<splats[b].pos[2];});
-    auto front=sample(splats,order,k,w,h,0);std::vector<Visible> side(splats.size());
-    for(double scale:{-1.,-.5,.5,1.}){
-        auto view=sample(splats,order,k,w,h,scale*offset);
-        for(size_t i=0;i<side.size();i++){side[i].peak=std::max(side[i].peak,view[i].peak);side[i].mass=std::max(side[i].mass,view[i].mass);}
-    }
+    std::vector<Visible> front, side;
+    twoRanges(2,[&](int begin,int end){
+        for(int view=begin;view<end;++view){
+            if(view==0)front=sample(splats,order,k,w,h,0);
+            else side=sample(splats,order,k,w,h,-offset);
+        }
+    });
+    auto mergeView=[&](const std::vector<Visible>& view){
+        for(size_t i=0;i<side.size();i++){
+            side[i].peak=std::max(side[i].peak,view[i].peak);
+            side[i].mass=std::max(side[i].mass,view[i].mass);
+        }
+    };
+    std::vector<Visible> halfViews[2];
+    twoRanges(2,[&](int begin,int end){
+        for(int view=begin;view<end;++view)halfViews[view]=sample(splats,order,k,w,h,(view==0?-.5:.5)*offset);
+    });
+    for(auto& view:halfViews){mergeView(view);std::vector<Visible>().swap(view);}
+    mergeView(sample(splats,order,k,w,h,offset));
     int protectedCount=0;
     for(size_t i=0;i<side.size();i++){
         auto f=front[i],s=side[i];splats[i].protect=(f.peak<.015f&&s.peak>.025f)||(s.mass>3*f.mass+.05f&&s.peak>f.peak+.09f);
@@ -138,6 +154,7 @@ public:
         for(int i=0;i<int(p.size());i++)if(!s[i].protect)ids.push_back(i);
         axes.resize(ids.size());build(0,ids.size());
     }
+    const std::vector<int>& traversalOrder() const {return ids;}
     int query(int i,std::array<Match,9>& best)const{int n=0;search(0,ids.size(),i,best,n);return n;}
 };
 struct Candidate {float cost;int i,j;};
@@ -167,20 +184,38 @@ void reduce(std::vector<Splat>& s,const float* cam,const std::vector<float>& edg
     int n=s.size();std::vector<Footprint> v(n);std::vector<Vec> points(n);std::vector<double> area(n),edge(n);
     for(int i=0;i<n;i++){v[i]=footprint(s[i],cam,0);points[i]={v[i].u,v[i].v,125*std::log(s[i].pos[2])};area[i]=v[i].area();
         int u=int(std::nearbyint(std::clamp(v[i].u,0.,double(w-1)))),y=int(std::nearbyint(std::clamp(v[i].v,0.,double(h-1))));edge[i]=edges[y*w+u];}
-    Neighbours tree(points,s);std::vector<Candidate> candidates;candidates.reserve(size_t(n)*9);
-    for(int i=0;i<n;i++)if(!s[i].protect){
+    Neighbours tree(points,s);
+    const auto& eligible=tree.traversalOrder();
+    const int perPoint = std::clamp(int(eligible.size()) - 1, 0, 9);
+    std::vector<Candidate> candidates(eligible.size() * perPoint);
+    twoRanges(int(eligible.size()), [&](int begin, int end) {
+      for (int index=begin;index<end;++index) {
+        const int i=eligible[index];
         std::array<std::pair<double,int>,9> near;int nFound=tree.query(i,near);
         for(int l=0;l<nFound;l++){
             int j=near[l].second;double col=0;for(int a=0;a<3;a++){double d=s[i].guide[a]-s[j].guide[a];col+=d*d;}
             double cost=1.5*distanceCost(v[i],v[j],area[i],area[j])+8*std::sqrt(col/3)+.2*std::abs(points[i][2]-points[j][2])+
                 .45*cam[0]*offset*std::abs(1/s[i].pos[2]-1/s[j].pos[2])+.45*(edge[i]+edge[j])*std::min(3.,std::hypot(v[i].u-v[j].u,v[i].v-v[j].v));
-            candidates.push_back({float(cost),i,j});
+            candidates[size_t(index)*perPoint+l]={float(cost),i,j};
         }
-    }
-    std::sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){if(a.cost!=b.cost)return a.cost<b.cost;if(a.i!=b.i)return a.i<b.i;return a.j<b.j;});
+      }
+    });
+    auto cheaper=[](const Candidate& a,const Candidate& b){
+        if(a.cost!=b.cost)return a.cost<b.cost;
+        if(a.i!=b.i)return a.i<b.i;
+        return a.j<b.j;
+    };
+    // The greedy pass typically stops in the cheapest quarter. Sort the
+    // remaining pairs only if needed, with the same total ordering throughout.
+    auto split=candidates.begin()+candidates.size()/4;
+    std::nth_element(candidates.begin(),split,candidates.end(),cheaper);
+    std::sort(candidates.begin(),split,cheaper);
     int merged=0,limit=int(std::nearbyint(.22*n));
     std::vector<bool> used(n),drop(n);
-    for(auto p:candidates)if(!used[p.i]&&!used[p.j]){
+    for(auto it=candidates.begin();it!=candidates.end();++it){
+        if(it==split)std::sort(it,candidates.end(),cheaper);
+        const Candidate& p=*it;
+        if(used[p.i]||used[p.j])continue;
         inFrame-=int(insidePhoto(s[p.i],cam,w,h))+int(insidePhoto(s[p.j],cam,w,h));
         used[p.i]=used[p.j]=true;drop[p.j]=true;combine(s[p.i],s[p.j],v[p.i],v[p.j],area[p.i],area[p.j],cam);
         inFrame+=int(insidePhoto(s[p.i],cam,w,h));
@@ -225,36 +260,46 @@ void writeOutput(const std::string& path,std::vector<float>& rows,const std::vec
     for(auto field:{"x","y","z","f_dc_0","f_dc_1","f_dc_2","opacity","scale_0","scale_1","scale_2","rot_0","rot_1","rot_2","rot_3"})f<<"property float "<<field<<"\n";
     f<<"end_header\n";
     for(size_t i=0;i<count;i++)for(int j=0;j<3;j++)rows[i*14+3+j]=(colors[3*i+j]-.5f)/float(sh);
+    auto writeStart=std::chrono::steady_clock::now();
     f.write(reinterpret_cast<const char*>(rows.data()),rows.size()*sizeof(float));f.close();if(!f)throw std::runtime_error("Cannot save merged PLY");
+    MERGE_LOG("PLY_WRITE ms=%.1f",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-writeStart).count());
 }
-int runMerge(const std::string& input,const std::string& output,const std::vector<float>& rgb,int w,int h,const float* k){
+int runMerge(const std::string& input,const std::string& output,const std::vector<float>& rgb,int w,int h,const float* k,const std::function<void(int)>& stage){
     using Clock=std::chrono::steady_clock;auto start=Clock::now();
+    auto mark=start;
+    auto lap=[&](const char* label){auto now=Clock::now();MERGE_LOG("POST_STEP %s %.1f",label,std::chrono::duration<double,std::milli>(now-mark).count());mark=now;};
+    stage(0);
     std::vector<Splat> s;
     {
-        auto rows=readSource(input);
+        auto rows=readSource(input);lap("read");
         auto guide=refine(project(rows.data(),nativeCount,k),rgb,w,h);
-        s=decode(rows,guide);
+        lap("guide_fit");s=decode(rows,guide);
     }
-    auto fitted=Clock::now();int pinned=protectBackground(s,k,w,h,lateralOffset);auto edges=imageEdges(rgb,w,h);
+    lap("decode");stage(1);auto fitted=Clock::now();int pinned=protectBackground(s,k,w,h,lateralOffset);lap("visibility");auto edges=imageEdges(rgb,w,h);
     auto inside=[&](const Splat& splat){return insidePhoto(splat,k,w,h);};
     int inFrame=std::count_if(s.begin(),s.end(),inside);
+    stage(2);
     while(inFrame>targetCount)reduce(s,k,edges,w,h,lateralOffset,inFrame);
+    lap("merge_pairs");stage(3);
     const int beforeCrop=static_cast<int>(s.size());
     s.erase(std::remove_if(s.begin(),s.end(),[&](const Splat& splat){return !inside(splat);}),s.end());
     if(inFrame!=static_cast<int>(s.size()) || inFrame<=100 || inFrame>targetCount)
         throw std::runtime_error("Invalid in-frame Gaussian count");
     MERGE_LOG("FRAMED_BUDGET before_crop=%d retained=%d\n",beforeCrop,inFrame);
     std::vector<float> rows(s.size()*14);
-    for(size_t i=0;i<s.size();i++){auto r=encode(s[i]);std::copy(r.begin(),r.end(),rows.begin()+i*14);}
-    std::vector<Splat>().swap(s);auto merged=Clock::now();
+    twoRanges(int(s.size()),[&](int begin,int end){
+        for(int i=begin;i<end;++i){auto row=encode(s[i]);std::copy(row.begin(),row.end(),rows.begin()+i*14);}
+    });
+    std::vector<Splat>().swap(s);auto merged=Clock::now();lap("encode");stage(4);
     auto colors=refine(project(rows.data(),inFrame,k),rgb,w,h);
+    lap("final_fit");stage(5);
     writeOutput(output,rows,colors);auto end=Clock::now();auto ms=[](auto t){return std::chrono::duration<double,std::milli>(t).count();};
     MERGE_LOG("MERGE_DONE protected=%d guide_ms=%.0f merge_ms=%.0f fit_save_ms=%.0f\n",pinned,ms(fitted-start),ms(merged-fitted),ms(end-merged));
     return inFrame;
 }
 }
 #ifdef __ANDROID__
-extern "C" JNIEXPORT jint JNICALL Java_com_example_spatialphoto_data_repository_VisibilityMerge_merge(JNIEnv* env,jobject,jstring src,jstring dst,jintArray pixels,jint w,jint h,jfloatArray intrinsics){
+extern "C" JNIEXPORT jint JNICALL Java_com_example_spatialphoto_data_repository_VisibilityMerge_merge(JNIEnv* env,jobject,jstring src,jstring dst,jintArray pixels,jint w,jint h,jfloatArray intrinsics,jobject progress){
     try{
         if(w<=0||h<=0||w>2048||h>2048||env->GetArrayLength(pixels)!=w*h||env->GetArrayLength(intrinsics)!=4)throw std::runtime_error("Invalid capture dimensions");
         auto javaString=[&](jstring s){const char* raw=env->GetStringUTFChars(s,nullptr);if(!raw)throw std::bad_alloc();std::string result(raw);env->ReleaseStringUTFChars(s,raw);return result;};
@@ -262,7 +307,13 @@ extern "C" JNIEXPORT jint JNICALL Java_com_example_spatialphoto_data_repository_
         std::vector<jint> bitmap(w*h);env->GetIntArrayRegion(pixels,0,w*h,bitmap.data());if(env->ExceptionCheck())return 0;
         for(int c=0;c<4;c++)if(!std::isfinite(k[c])||(c<2&&k[c]<=0))throw std::runtime_error("Invalid capture calibration");
         std::vector<float> rgb(w*h*3);for(int i=0;i<w*h;i++)for(int c=0;c<3;c++)rgb[i*3+c]=((bitmap[i]>>(16-8*c))&255)/255.f;
-        return runMerge(input,output,rgb,w,h,k);
+        auto cls=env->GetObjectClass(progress);
+        auto accept=env->GetMethodID(cls,"accept","(I)V");
+        if(!accept)return 0;
+        return runMerge(input,output,rgb,w,h,k,[&](int phase){
+            env->CallVoidMethod(progress,accept,phase);
+            if(env->ExceptionCheck())throw std::runtime_error("Postprocessing interrupted");
+        });
     }catch(const std::exception& e){if(!env->ExceptionCheck())env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),e.what());return 0;}
 }
 #endif

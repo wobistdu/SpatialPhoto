@@ -11,10 +11,18 @@ data class PhotoItem(
     val percent: Int? = null,
     /** Runtime-only queue for preparing an existing reconstruction for browsing. */
     val previewQueued: Boolean = false,
-    val displayTitle: String? = null,
+    val capturedAtMillis: Long? = null,
     val builtInSample: Boolean = false,
 ) {
-    val title:String get()=displayTitle ?: if(photo.highDefinition)"高清空间照片" else "空间照片"
+    val title: String get() {
+        if (builtInSample) return "内置空间照片"
+        val timestamp = capturedAtMillis ?: photo.path.substringBeforeLast('/').substringAfterLast("photo-").toLongOrNull()
+        return timestamp?.let { DATE.format(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())) }
+            ?: "拍摄日期未知"
+    }
+    private companion object {
+        val DATE = java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 · HH:mm", java.util.Locale.CHINA)
+    }
     val id: String get() = photo.path
     val waiting: Boolean get() = queued || previewQueued
     val processing: Boolean get() = progress != null && !waiting

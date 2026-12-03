@@ -23,7 +23,7 @@ class BundledHdPreviewDeviceTest {
         }
         withTimeout(30000) { while (vm.state.value.loading) delay(50) }
         val samples = vm.state.value.photos.filter { it.builtInSample }
-        check(samples.map { it.title }.toSet() == setOf("珊瑚潜航", "荒漠观星台"))
+        check(samples.all { it.title == "内置空间照片" })
         check(samples.size == 2)
         for (sample in samples) {
             val scene = requireNotNull(sample.scene)

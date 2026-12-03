@@ -137,14 +137,13 @@ object GaussianPlyUseCase {
                 c[i][j]=sum
                 v[i][j]=if(i==j)1.0 else 0.0
             }
-        repeat(18) {
+        for (iteration in 0 until 18) {
             var p=0;var q=1;for(i in 0..2)for(j in i+1..2)if(abs(c[i][j])>abs(c[p][q])){p=i;q=j}
-            if(abs(c[p][q])>1e-14) {
-                val angle=.5*atan2(2*c[p][q],c[q][q]-c[p][p]);val co=cos(angle);val si=sin(angle)
-                val pp=c[p][p];val qq=c[q][q];val pq=c[p][q]
-                c[p][p]=co*co*pp-2*co*si*pq+si*si*qq;c[q][q]=si*si*pp+2*co*si*pq+co*co*qq;c[p][q]=0.0;c[q][p]=0.0
-                for(k in 0..2) { if(k!=p&&k!=q){val kp=c[k][p];val kq=c[k][q];c[k][p]=co*kp-si*kq;c[p][k]=c[k][p];c[k][q]=si*kp+co*kq;c[q][k]=c[k][q]};val vp=v[k][p];val vq=v[k][q];v[k][p]=co*vp-si*vq;v[k][q]=si*vp+co*vq }
-            }
+            if (abs(c[p][q]) <= 1e-14) break
+            val angle=.5*atan2(2*c[p][q],c[q][q]-c[p][p]);val co=cos(angle);val si=sin(angle)
+            val pp=c[p][p];val qq=c[q][q];val pq=c[p][q]
+            c[p][p]=co*co*pp-2*co*si*pq+si*si*qq;c[q][q]=si*si*pp+2*co*si*pq+co*co*qq;c[p][q]=0.0;c[q][p]=0.0
+            for(k in 0..2) { if(k!=p&&k!=q){val kp=c[k][p];val kq=c[k][q];c[k][p]=co*kp-si*kq;c[p][k]=c[k][p];c[k][q]=si*kp+co*kq;c[q][k]=c[k][q]};val vp=v[k][p];val vq=v[k][q];v[k][p]=co*vp-si*vq;v[k][q]=si*vp+co*vq }
         }
         val det=v[0][0]*(v[1][1]*v[2][2]-v[1][2]*v[2][1])-v[0][1]*(v[1][0]*v[2][2]-v[1][2]*v[2][0])+v[0][2]*(v[1][0]*v[2][1]-v[1][1]*v[2][0])
         if(det<0)for(k in 0..2)v[k][2] = -v[k][2]

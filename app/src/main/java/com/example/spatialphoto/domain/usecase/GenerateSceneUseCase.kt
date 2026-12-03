@@ -10,7 +10,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 interface SceneGenerator {
-    suspend fun capturePhoto(highDefinition:Boolean):CapturePhoto=capturePhoto().copy(highDefinition=highDefinition)
     suspend fun capturePhoto():CapturePhoto
     suspend fun markQueued(photo:CapturePhoto) {}
     suspend fun preparePreview(photo:CapturePhoto,scene:GeneratedScene) {}
@@ -26,7 +25,6 @@ class GenerateSceneUseCase(
     private val clock:()->Long={android.os.SystemClock.elapsedRealtime()},
 ):SceneGenerator {
     override suspend fun capturePhoto()=camera.capture()
-    override suspend fun capturePhoto(highDefinition:Boolean)=camera.capture(highDefinition)
     override suspend fun markQueued(photo:CapturePhoto)=library.markQueued(photo)
     override suspend fun listPhotos()=library.list()
     override suspend fun deletePhoto(photo:CapturePhoto)=library.delete(photo)
@@ -49,30 +47,30 @@ class GenerateSceneUseCase(
         val began=clock()
         try {
             val result=sharp.predict(photo,progress)
-            if(photo.highDefinition)sharp.release()
             val encoded=withContext(Dispatchers.Default) {
-                progress("校验并编码 Gaussian…")
+                progress(ReconstructionProgressProfile.ENCODE)
                 val file=File(File(photo.path).parentFile,"scene.ply")
-                val count=if(photo.highDefinition){
+                val count=if(result.inputResolution==1024){
                     val raw=File(file.parentFile,"native1024-work.ply")
                     try {
                         GaussianPlyUseCase.write(result,photo,raw,nativeGrid=true)
-                        progress("正在合并高斯并拟合原图颜色…")
-                        VisibilityMerge.write(raw,photo,file)
+                        currentCoroutineContext().ensureActive()
+                        VisibilityMerge.write(raw,photo,file,progress)
                     } finally {raw.delete();File(raw.parentFile,raw.name+".partial").delete()}
                 } else GaussianPlyUseCase.write(result,photo,file)
                 GeneratedScene(file.absolutePath,count,clock()-began,result.inputResolution,result.source)
             }
             // Ready means the actual first-open assets are already on disk, not only the model output.
-            progress("正在准备 3D 浏览…")
+            progress(ReconstructionProgressProfile.PREVIEW)
             preparePreview(photo,encoded)
             val scene=encoded.copy(generationMs=clock()-began)
-            progress("正在保存空间照片…")
+            progress(ReconstructionProgressProfile.SAVE)
             library.saveScene(photo,scene)
             android.util.Log.i("SpatialPhoto","SCENE_GENERATED count=${scene.count} ms=${scene.generationMs} freshCapture=true path=${scene.path}")
             return scene
         } catch(cancelled:CancellationException){throw cancelled}
         catch(failure:Exception){
+            currentCoroutineContext().ensureActive()
             runCatching { library.saveFailure(photo,failure.message ?: "重建失败") }
             throw failure
         }

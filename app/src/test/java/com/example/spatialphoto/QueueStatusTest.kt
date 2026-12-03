@@ -14,6 +14,7 @@ class QueueStatusTest {
     private val scene=GeneratedScene("/captures/scene.ply",123,1000)
     private inner class Fake:SceneGenerator {
         var active=0;var maxActive=0;var captures=3;var deleteFails=false
+        var releaseActive: CompletableDeferred<Unit>? = null
         val started=mutableListOf<String>();val failPreparation=mutableSetOf<String>()
         override suspend fun listPhotos()=(1..3).map{PhotoItem(photo(it),scene)}
         override suspend fun capturePhoto()=photo(++captures)
@@ -21,7 +22,10 @@ class QueueStatusTest {
         override suspend fun generate(progress:(String)->Unit,onPhoto:(CapturePhoto)->Unit):GeneratedScene=error("unused")
         private suspend fun work(label:String) {
             started+=label;active++;maxActive=maxOf(maxActive,active)
-            try {delay(1000)}finally{active--}
+            try { delay(1000) } finally {
+                releaseActive?.let { gate -> withContext(NonCancellable) { gate.await() } }
+                active--
+            }
         }
         override suspend fun preparePreview(photo:CapturePhoto,scene:GeneratedScene) {
             work("preview:${photo.path}")
@@ -34,22 +38,18 @@ class QueueStatusTest {
     @Before fun setup(){Dispatchers.setMain(StandardTestDispatcher())}
     @After fun teardown(){Dispatchers.resetMain()}
 
-    @Test fun mixedCapturesKeepTheirShutterQualityWhileWaiting()=runTest {
+    @Test fun consecutiveCapturesUseTheSameModelAndQueue()=runTest {
         val fake=Fake()
         val vm=CaptureViewModel(fake)
         runCurrent()
-        assertTrue(vm.state.value.highDefinition)
         vm.onEvent(CaptureEvent.Capture)
-        vm.onEvent(CaptureEvent.SetHighDefinition(false))
         runCurrent()
         vm.onEvent(CaptureEvent.Capture)
         advanceUntilIdle()
         val hd=vm.state.value.photos.single { it.id==photo(4).path }
         val standard=vm.state.value.photos.single { it.id==photo(5).path }
         assertTrue(hd.photo.highDefinition)
-        assertEquals("高清空间照片",hd.title)
-        assertFalse(standard.photo.highDefinition)
-        assertEquals("空间照片",standard.title)
+        assertTrue(standard.photo.highDefinition)
         assertTrue(hd.ready && standard.ready)
         assertEquals(1,fake.maxActive)
     }
@@ -85,6 +85,23 @@ class QueueStatusTest {
         advanceUntilIdle()
         assertEquals(2,fake.started.count{it=="preview:${photo(1).path}"})
         assertTrue(fake.started.none{it.startsWith("reconstruct:")});assertTrue(vm.state.value.photos.first().ready)
+    }
+    @Test fun confirmedDeleteRemovesCardWhileNativeWorkerFinishes()=runTest {
+        val gate = CompletableDeferred<Unit>()
+        val fake = Fake().apply { releaseActive = gate }
+        val vm = CaptureViewModel(fake)
+        runCurrent()
+        vm.onEvent(CaptureEvent.Delete(photo(1).path))
+        runCurrent()
+        assertTrue(vm.state.value.photos.none { it.id == photo(1).path })
+        assertTrue(vm.state.value.deletingIds.isEmpty())
+        assertEquals(1, fake.active)
+        assertEquals(1, fake.started.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, fake.started.size)
+        assertEquals(1, fake.maxActive)
+        assertTrue(vm.state.value.photos.all { it.ready })
     }
     @Test fun failedDeleteOfWaitingPreviewDoesNotLeavePhantomQueue()=runTest {
         val fake=Fake().apply{deleteFails=true};val vm=CaptureViewModel(fake);runCurrent()

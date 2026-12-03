@@ -11,7 +11,7 @@ import org.json.JSONObject
 import org.junit.Test
 
 class MixedQualityReplayTest {
-    @Test fun recoverAndBuildBothModes()=runBlocking {
+    @Test fun legacyAndNewEntriesUse1024()=runBlocking {
         val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SpatialApplication
         val inputs=File(app.cacheDir,"mixed-quality-fixture")
         org.junit.Assume.assumeTrue("Requires two calibrated captures staged in the test cache",inputs.isDirectory)
@@ -36,18 +36,17 @@ class MixedQualityReplayTest {
         check(queued.map{it.photo.highDefinition}==listOf(false,true))
         for(item in queued){
             val scene=generator.reconstruct(item.photo){}
-            val hd=item.photo.highDefinition
             val dir=File(scene.path).parentFile!!
-            check(scene.resolution==if(hd)1024 else 768)
-            check(scene.count in (if(hd)329999..330000 else 101..250000))
+            check(scene.resolution==1024)
+            check(scene.count in 101..330000)
             val header=File(scene.path).inputStream().use{it.readNBytes(800).toString(Charsets.US_ASCII).substringBefore("end_header")}
-            check(header.contains(VisibilityMerge.FRAMED_MARKER)==hd)
-            val prefix=if(hd)"window-photo-v11-adaptive-" else "window-photo-v8-"
+            check(header.contains(VisibilityMerge.FRAMED_MARKER))
+            val prefix="window-photo-v11-adaptive-"
             check(dir.listFiles().orEmpty().any{it.name.startsWith(prefix)})
             val loaded=library.list().single{it.id==item.id}
-            check(loaded.ready && loaded.title==if(hd)"高清空间照片" else "空间照片")
+            check(loaded.ready && loaded.title==item.title)
             val json=JSONObject(File(dir,"scene.json").readText())
-            check(json.getString("backend")==if(hd)"ORT_CPU_SHARP1024_FP16" else "ORT_CPU_SHARP768_W8")
+            check(json.getString("backend")=="ORT_QNN8_CPU8_SHARP1024_FP16")
             android.util.Log.i("SpatialPhoto","QUALITY_REPLAY ${scene.resolution} count=${scene.count} ms=${scene.generationMs}")
         }
     }

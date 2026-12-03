@@ -20,11 +20,8 @@ class CaptureViewModelFactory(private val context: Context) : ViewModelProvider.
         val stored = FilePhotoLibraryRepository(File(app.filesDir, "captures"))
         val library = MigratingPhotoLibraryRepository(app, BuiltinPhotoLibraryRepository(app, stored))
         val generate = GenerateSceneUseCase(camera, app.sharpRepository, library)
-        val settings=app.getSharedPreferences("reconstruction-settings",Context.MODE_PRIVATE)
         @Suppress("UNCHECKED_CAST")
         return CaptureViewModel(generate, camera, exporter = GalleryPhotoExporter(app),
-            initialHighDefinition=settings.getBoolean("highDefinition",true),
-            saveHighDefinition={ settings.edit().putBoolean("highDefinition",it).apply() },
             canUseCamera={com.example.spatialphoto.platform.CameraPermissionActivity.isGranted(app)}) as T
     }
 }

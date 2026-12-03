@@ -13,7 +13,7 @@ class SpatialApplication : Application(), ViewModelStoreOwner {
     val captureViewModelFactory by lazy { CaptureViewModelFactory(this) }
 
     private val sharpDelegate = lazy<com.example.spatialphoto.data.repository.SharpRepository> {
-        com.example.spatialphoto.data.repository.OnnxSharpRepository(this)
+        com.example.spatialphoto.data.repository.LabSharp(this)
     }
     val sharpRepository get() = sharpDelegate.value
 
@@ -32,6 +32,13 @@ class SpatialApplication : Application(), ViewModelStoreOwner {
 
     override fun onCreate() {
         super.onCreate()
-        if(!getProcessName().endsWith(":migration"))launch(::mainApp)
+        if(!getProcessName().endsWith(":migration")) {
+            launch(::mainApp)
+            kotlin.concurrent.thread(name="preview-model-prepare") {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                runCatching { com.example.spatialphoto.data.repository.PrecompiledRuntime.prepare(this) }
+                    .onFailure { android.util.Log.w("SpatialPhoto", "模型预准备将在拍照时重试", it) }
+            }
+        }
     }
 }

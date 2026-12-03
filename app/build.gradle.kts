@@ -1,8 +1,8 @@
 import java.io.OutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.DigestInputStream
+import java.util.zip.ZipFile
 import java.security.MessageDigest
+import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,43 +10,67 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val generatedAssets = layout.buildDirectory.dir("generated/w8Assets")
-fun registerWeights(taskName:String,partsPattern:String,graph:String,weights:String,graphHash:String,weightsHash:String) = tasks.register(taskName) {
-    val parts=rootProject.fileTree("model-weights") { include(partsPattern) }
-    val mergedWeights=generatedAssets.map { it.file("models/$weights") }
-    inputs.files(parts)
-    inputs.file("src/main/assets/models/$graph")
-    outputs.file(mergedWeights)
+val vendorRuntime by configurations.creating { isTransitive = false }
+dependencies {
+    add(vendorRuntime.name, "com.qualcomm.qti:qnn-runtime:2.51.0@aar")
+    add(vendorRuntime.name, "com.qualcomm.qti:onnxruntime-android-qnn:2.7.0@aar")
+}
+
+val runtimeAssets = layout.buildDirectory.dir("generated/spatialRuntimeAssets")
+val weights = rootProject.file("model-weights")
+val inventory = file("src/main/assets/hd-index.json")
+val ndkPath = androidComponents.sdkComponents.ndkDirectory
+val prepareRuntime by tasks.registering {
+    inputs.dir(weights)
+    inputs.file(inventory)
+    inputs.files(vendorRuntime)
+    outputs.dir(runtimeAssets)
     doLast {
-        fun hash(file: File): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().buffered().use { input ->
-                DigestInputStream(input, digest).use { it.copyTo(OutputStream.nullOutputStream()) }
+        val root = runtimeAssets.get().asFile
+        root.deleteRecursively()
+        val runtime = root.resolve("hd-runtime").apply { mkdirs() }
+        val notices = root.resolve("vendor-notices").apply { mkdirs() }
+        val entries = JsonSlurper().parse(inventory) as Map<*, *>
+        for ((key, _) in entries) {
+            val name = key as String
+            if (name.endsWith(".so")) continue
+            val parts = weights.listFiles { f -> f.name.startsWith("$name.part-") }!!.sortedBy { it.name }
+            require(parts.isNotEmpty()) { "Missing model parts for $name" }
+            runtime.resolve(name).outputStream().buffered().use { output ->
+                for (part in parts) part.inputStream().use { it.copyTo(output, 1024 * 1024) }
             }
-            return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        check(hash(file("src/main/assets/models/$graph")) == graphHash)
-        val target = mergedWeights.get().asFile
-        target.parentFile.mkdirs()
-        val temp = File.createTempFile("w8-", ".partial", target.parentFile)
-        try {
-            temp.outputStream().buffered().use { output ->
-                for (part in parts.files.sortedBy { it.name }) {
-                    part.inputStream().use { it.copyTo(output, 1024 * 1024) }
+        for (aar in vendorRuntime.files) {
+            ZipFile(aar).use { zip ->
+                for (entry in zip.entries()) {
+                    val name = entry.name.substringAfterLast('/')
+                    val dest = when {
+                        entry.name == "jni/arm64-v8a/$name" && name in entries -> runtime.resolve(name)
+                        entry.name in listOf("LICENSE.pdf", "NOTICE.txt") -> notices.resolve("${aar.nameWithoutExtension}-$name")
+                        else -> continue
+                    }
+                    zip.getInputStream(entry).use { input -> dest.outputStream().use { input.copyTo(it) } }
                 }
             }
-            check(hash(temp) == weightsHash) { "Model weights do not match the selected model" }
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            temp.delete()
+        }
+        val provider = runtime.resolve("libonnxruntime_providers_qnn.so")
+        val prebuilt = ndkPath.get().asFile.resolve("toolchains/llvm/prebuilt")
+        val strip = prebuilt.listFiles().orEmpty().map { it.resolve("bin/llvm-strip") }
+            .firstNotNullOfOrNull { listOf(it, File("${it.path}.exe")).firstOrNull(File::isFile) }
+            ?: error("NDK llvm-strip missing")
+        check(ProcessBuilder(strip.path, "--strip-unneeded", provider.path).inheritIO().start().waitFor() == 0)
+        for ((key, value) in entries) {
+            val file = runtime.resolve(key as String)
+            val expected = value as Map<*, *>
+            val hash = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                DigestInputStream(input, hash).use { it.copyTo(OutputStream.nullOutputStream()) }
+            }
+            check(file.length() == (expected["size"] as Number).toLong() &&
+                hash.digest().joinToString("") { "%02x".format(it) } == expected["sha256"]) { "Invalid runtime file: $key" }
         }
     }
 }
-
-val prepareW8Weights=registerWeights("prepareW8Weights","w8-*.bin","sharp-w8.onnx","sharp-w8.onnx.data",
-    "11b0a7e6332e6a736c2e717d173ff6ef42d4724425ab272f50065bd696f53489","39a785d63590114d99bc06a12d97ce141092887d752244ab1838e4e2c076b0cd")
-val prepareHdWeights=registerWeights("prepareHdWeights","hd-*.bin","sharp-1024.onnx","sharp-fp16.onnx.data",
-    "b32837eff3107b7c679546217784de223ba15d0579301d67b55495b92c04b36a","3bf4dc9f4a52ebd7eee9349f65f435cefb6d7e7a62dd88f560250437cbed2285")
 
 android {
     namespace = "com.example.spatialphoto"
@@ -55,23 +79,20 @@ android {
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
     defaultConfig {
-        applicationId = if (providers.gradleProperty("localW8").orNull == "true") "com.example.spatialphoto.w8" else "com.example.spatialphoto"
+        applicationId = "com.example.spatialphoto"
         manifestPlaceholders["migrationBridgeEnabled"] = "false"
         manifestPlaceholders["applicationLabel"] = "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 54
-        versionName = "0.54"
-        buildConfigField("boolean", "DEPTH_SMALL_MODEL", "false")
-        buildConfigField("boolean", "WEIGHT_ONLY_MODEL", "true")
-        buildConfigField("long", "WEIGHT_ONLY_GRAPH_BYTES", "6742651L")
-        buildConfigField("long", "WEIGHT_ONLY_DATA_BYTES", "740485504L")
+        versionCode = 62
+        versionName = "0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
-    sourceSets.getByName("main").assets.srcDir(generatedAssets)
-    tasks.named("preBuild") { dependsOn(prepareW8Weights,prepareHdWeights) }
+
+    sourceSets.getByName("main").assets.srcDir(runtimeAssets)
+    tasks.named("preBuild") { dependsOn(prepareRuntime) }
 
     androidResources { noCompress += listOf("onnx","data") }
 

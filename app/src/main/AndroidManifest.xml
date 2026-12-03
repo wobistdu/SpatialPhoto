@@ -20,6 +20,9 @@
         android:theme="@style/Theme.SpatialPhotoTheme"
         tools:targetApi="31">
 
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libadsprpc.so" android:required="false" />
+
         <provider android:name=".data.repository.PhotoMigrationProvider" android:authorities="${applicationId}.photo-migration" android:enabled="${migrationBridgeEnabled}" android:exported="true" android:readPermission="com.example.spatialphoto.permission.MIGRATE_PHOTOS" />
 
         <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />

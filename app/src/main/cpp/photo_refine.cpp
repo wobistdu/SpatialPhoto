@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 #include "refine.hpp"
+#include "two_workers.hpp"
 struct Link { int pixel; float weight; };
 std::vector<float> refine(const std::vector<Projected>& s,const std::vector<float>& target,int w,int h,int maxLinks) {
     if(w<=0||h<=0||w>2048||h>2048||target.size()!=size_t(w*h*3)||s.size()>524288)throw std::runtime_error("Invalid refinement input");
@@ -14,9 +15,14 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
     std::vector<int> order(n); for(int i=0;i<n;i++)order[i]=i;
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return s[a].z<s[b].z;});
     std::vector<float> trans(w*h,1),rgb(w*h*3),original(n*3),color(n*3),mass(n,0);
-    std::vector<std::vector<Link>> links(n); size_t totalLinks=0;
+    constexpr int groupSize = 1024;
+    std::vector<std::vector<Link>> groups((n + groupSize - 1) / groupSize);
+    std::vector<int> offsets(n), lengths(n);
+    size_t totalLinks=0;
     for(int i=0;i<n;i++) {color[i*3]=original[i*3]=s[i].r;color[i*3+1]=original[i*3+1]=s[i].g;color[i*3+2]=original[i*3+2]=s[i].blue;}
     for(auto id:order) {
+        auto& packed=groups[id/groupSize];
+        offsets[id]=int(packed.size());
         const auto&p=s[id]; const float det=p.a*p.c-p.b*p.b;
         if(!(det>0)||!std::isfinite(det)||!(p.z>0))continue;
         const float ia=p.c/det,ib=-p.b/det,ic=p.a/det,rx=3*std::sqrt(p.a),ry=3*std::sqrt(p.c);
@@ -29,18 +35,68 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
             if(q>9)continue;
             const float alpha=std::min(.99f,p.opacity*std::exp(-.5f*q));if(alpha<1.f/255)continue;
             const float weight=alpha*trans[i]; trans[i]*=1-alpha;
-            if(weight>1e-6f){if(++totalLinks>maxLinks)throw std::runtime_error("Photo refinement memory budget exceeded");links[id].push_back({i,weight});mass[id]+=weight;}
+            if(weight>1e-6f){if(++totalLinks>maxLinks)throw std::runtime_error("Photo refinement memory budget exceeded");packed.push_back({i,weight});mass[id]+=weight;}
         }
+        lengths[id]=int(packed.size())-offsets[id];
     }
-    // Twelve bounded, regularized Jacobi updates. Hidden points retain their original color.
-    for(int step=0;step<12;step++) {
-        std::fill(rgb.begin(),rgb.end(),0);
-        for(int id=0;id<n;id++)for(const auto&l:links[id])for(int c=0;c<3;c++)rgb[l.pixel*3+c]+=l.weight*color[id*3+c];
-        for(int id=0;id<n;id++) {
-            if(mass[id]<.01f)continue; float grad[3]={};
-            for(const auto&l:links[id])for(int c=0;c<3;c++)grad[c]+=l.weight*(target[l.pixel*3+c]-rgb[l.pixel*3+c]);
-            for(int c=0;c<3;c++){const int k=id*3+c;const float delta=grad[c]/mass[id]-.02f*(color[k]-original[k]);color[k]=std::clamp(color[k]+delta,std::max(0.f,original[k]-.12f),std::min(1.f,original[k]+.12f));}
-        }
+    // Each Gaussian appended its raster-ordered links consecutively. All groups
+    // are now stable, so both traversals can share those links without copying.
+    constexpr int stripHeight = 16;
+    struct Range { const Link* first; int count; };
+    struct Contribution { int id; Range links; };
+    std::vector<Range> byId(n);
+    const int stripPixels = stripHeight * w;
+    const int strips = (h + stripHeight - 1) / stripHeight;
+    std::vector<std::vector<Contribution>> byStrip(strips);
+    for(int id=0;id<n;++id){
+            if(!lengths[id])continue;
+            Range range{groups[id/groupSize].data()+offsets[id],lengths[id]};
+            byId[id] = range;
+            for (int first = 0; first < range.count;) {
+                const int strip = range.first[first].pixel / stripPixels;
+                const int limit = (strip + 1) * stripPixels;
+                int next = first + 1;
+                while (next < range.count && range.first[next].pixel < limit) ++next;
+                byStrip[strip].push_back({id, {range.first + first, next - first}});
+                first = next;
+            }
+    }
+    // Every pixel sees its original Gaussian-ID order. Each Gaussian then
+    // accumulates its gradient in the original raster order.
+    for (int step = 0; step < 12; ++step) {
+        twoRanges(strips, [&](int begin, int end) {
+            for (int strip = begin; strip < end; ++strip) {
+                const int lo = 3 * strip * stripPixels;
+                const int hi = std::min(3 * (strip + 1) * stripPixels, 3 * w * h);
+                std::fill(rgb.begin() + lo, rgb.begin() + hi, 0.f);
+                for (const auto& run : byStrip[strip]) {
+                    const float* channels = color.data() + run.id * 3;
+                    for (int k = 0; k < run.links.count; ++k) {
+                        const Link& link = run.links.first[k];
+                        float* pixel = rgb.data() + link.pixel * 3;
+                        for (int c = 0; c < 3; ++c) pixel[c] += link.weight * channels[c];
+                    }
+                }
+                for (int i = lo; i < hi; ++i) rgb[i] = target[i] - rgb[i];
+            }
+        });
+        twoRanges(n, [&](int begin, int end) {
+            for (int id = begin; id < end; ++id) {
+                if (mass[id] < .01f) continue;
+                float grad[3] = {};
+                const Range range = byId[id];
+                for (int k = 0; k < range.count; ++k) {
+                    const Link& link = range.first[k];
+                    for (int c = 0; c < 3; ++c) grad[c] += link.weight * rgb[link.pixel * 3 + c];
+                }
+                for (int c = 0; c < 3; ++c) {
+                    const int k = id * 3 + c;
+                    const float delta = grad[c] / mass[id] - .02f * (color[k] - original[k]);
+                    color[k] = std::clamp(color[k] + delta, std::max(0.f, original[k] - .12f),
+                                          std::min(1.f, original[k] + .12f));
+                }
+            }
+        });
     }
     return color;
 }

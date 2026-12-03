@@ -1,7 +1,6 @@
 package com.example.spatialphoto.data.repository
 
 import com.example.spatialphoto.domain.model.*
-import com.example.spatialphoto.BuildConfig
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -52,7 +51,7 @@ class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryReposi
                     } else null
                     val queued=scene==null && File(dir,"queued").isFile
                     PhotoItem(photo,scene,
-                        displayTitle=meta.optString("title").takeIf{it.isNotBlank()}?.take(40),
+                        capturedAtMillis=dir.name.removePrefix("photo-").toLongOrNull() ?: File(dir,"photo.png").lastModified().takeIf { it > 0 },
                         builtInSample=meta.optString("origin")=="builtin-ai",queued=queued,queuedAt=if(queued)File(dir,"queued").readText().toLongOrNull() ?: 0L else 0L,progress=if(queued)"等待重建" else null,error=if(scene==null && !queued) {
                         File(dir,"reconstruction-error.txt").takeIf { it.isFile }?.readText()?.take(300)
                             ?: "重建未完成，点击重试"
@@ -79,7 +78,8 @@ class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryReposi
             .put("resolution",scene.resolution)
             .put("source",scene.source.name)
             .put("backend",if(scene.source==GaussianSource.DEPTH_SMALL_CAMERA)"ORT_CPU_DEPTH_ANYTHING_V2_SMALL_FP32_RELATIVE"
-                else "ORT_CPU_SHARP${scene.resolution}_${if(!photo.highDefinition && BuildConfig.WEIGHT_ONLY_MODEL)"W8" else "FP16"}").toString())
+                else if(scene.resolution==1024)"ORT_QNN8_CPU8_SHARP1024_FP16"
+                else "ORT_CPU_SHARP${scene.resolution}_${if(!photo.highDefinition && scene.resolution==768)"W8" else "FP16"}").toString())
         check(partial.renameTo(target)){"场景元数据保存失败"}
         File(dir,"queued").delete()
         File(dir,"reconstruction-error.txt").delete()

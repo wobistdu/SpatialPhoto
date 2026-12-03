@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import com.example.spatialphoto.domain.model.*
+import com.example.spatialphoto.domain.usecase.ReconstructionProgressProfile
 import com.example.spatialphoto.domain.usecase.SceneGenerator
 import com.example.spatialphoto.data.repository.CameraFrame
 import com.example.spatialphoto.data.repository.CameraPreviewSource
@@ -16,23 +17,20 @@ class CaptureViewModel(private val generate:SceneGenerator,
     private val camera:CameraPreviewSource?=null,
     private val exporter:com.example.spatialphoto.domain.usecase.PhotoExporter?=null,
     private val elapsed:()->Long={android.os.SystemClock.elapsedRealtime()},
-    initialHighDefinition:Boolean=true,
-    private val saveHighDefinition:(Boolean)->Unit={},
     private val canUseCamera:()->Boolean={true},
 ):ViewModel() {
     private var previewJob:Job?=null
     private var worker:Job?=null
     private val queue=ArrayDeque<CapturePhoto>()
     private val previewQueue=ArrayDeque<PhotoItem>()
-    private var estimatedMs=ReconstructionQuality.INITIAL_ESTIMATE_MS
-    private var hdEstimatedMs=163_000L
-    private val _state=MutableStateFlow(CaptureUiState(highDefinition=initialHighDefinition))
+    private val hdProfile = ReconstructionProgressProfile()
+    private var hdEstimatedMs:Long?=null
+    private val _state=MutableStateFlow(CaptureUiState())
     val state=_state.asStateFlow()
     init { viewModelScope.launch {
         try {
             val photos=generate.listPhotos()
-            estimatedMs=photos.mapNotNull{it.scene?.takeIf{s->s.resolution==ReconstructionQuality.ACTIVE_INPUT_RESOLUTION}?.generationMs}.filter{it>0}.take(5).average().takeIf{it.isFinite()}?.toLong() ?: estimatedMs
-            hdEstimatedMs=photos.mapNotNull{it.scene?.takeIf{s->s.resolution==1024}?.generationMs}.filter{it>0}.take(5).average().takeIf{it.isFinite()}?.toLong() ?: hdEstimatedMs
+            hdEstimatedMs=photos.filterNot{it.builtInSample}.mapNotNull{it.scene?.takeIf{s->s.resolution==1024}?.generationMs}.filter{it>0}.take(5).average().takeIf{it.isFinite()}?.toLong() ?: hdEstimatedMs
             val restored = photos.map { item ->
                 if (item.ready && !item.builtInSample) {
                     previewQueue.addLast(item)
@@ -46,10 +44,6 @@ class CaptureViewModel(private val generate:SceneGenerator,
         catch(failure:Exception){_state.update{it.copy(loading=false,message="照片列表读取失败：${failure.message}")}}
     } }
     fun onEvent(e:CaptureEvent) {when(e) {
-        is CaptureEvent.SetHighDefinition -> {
-            saveHighDefinition(e.enabled)
-            _state.update { it.copy(highDefinition=e.enabled) }
-        }
         CaptureEvent.OpenCamera -> if(!_state.value.cameraRequested && !_state.value.cameraClosing && !_state.value.cameraNeedsPermission && !_state.value.savingPhoto && !_state.value.loading && _state.value.deletingIds.isEmpty()) {
             if(!canUseCamera()) {
                 _state.update{it.copy(cameraNeedsPermission=true,message="拍摄需要相机和空间数据权限，照片在本机处理。")}
@@ -157,13 +151,16 @@ class CaptureViewModel(private val generate:SceneGenerator,
         _state.update{it.copy(deletingIds=it.deletingIds+id,selectedId=if(it.selectedId==id)null else it.selectedId,viewing3D=if(it.selectedId==id)false else it.viewing3D)}
         viewModelScope.launch {
             try {
-                activeWorker?.cancelAndJoin()
-                if(worker===activeWorker)worker=null
+                // Removing the private directory by rename also removes its durable queue marker.
                 val warning=generate.deletePhoto(item.photo)
                 _state.update{it.copy(photos=it.photos.filterNot{p->p.id==id},deletingIds=it.deletingIds-id,message=warning ?: "")}
             } catch(c:CancellationException){_state.update{it.copy(deletingIds=it.deletingIds-id)};throw c}
             catch(f:Exception){_state.update{it.copy(deletingIds=it.deletingIds-id,message="删除失败：${f.message}",photos=it.photos.map{p->if(p.id==id && (p.progress!=null || p.waiting))p.copy(progress=null,queued=false,previewQueued=false,percent=null,error="已停止，可重新重建") else p})}}
-            finally {drain()}
+            finally {
+                activeWorker?.join()
+                if (worker === activeWorker) worker = null
+                drain()
+            }
         }
     }
     private fun startPreview() {
@@ -185,7 +182,6 @@ class CaptureViewModel(private val generate:SceneGenerator,
     }
     private fun capture(frame:CameraFrame?=null) {
         if(_state.value.savingPhoto || _state.value.loading || _state.value.deletingIds.isNotEmpty())return
-        val highDefinition=_state.value.highDefinition
         _state.update{it.copy(savingPhoto=true,busy=true,message="正在保存照片…")}
         viewModelScope.launch {
             var captured:CapturePhoto?=null
@@ -194,7 +190,7 @@ class CaptureViewModel(private val generate:SceneGenerator,
                     previewJob?.cancelAndJoin();previewJob=null
                     checkNotNull(camera).selectFrame(frame)
                 }
-                val photo=generate.capturePhoto(highDefinition);captured=photo
+                val photo=generate.capturePhoto();captured=photo
                 _state.update{it.copy(cameraRequested=false,cameraClosing=it.cameraStageAttached,cameraFrame=null,selectedId=null,viewing3D=false,
                     photos=listOf(PhotoItem(photo,progress="等待重建",queued=true,queuedAt=System.currentTimeMillis()))+it.photos.filterNot{p->p.id==photo.path},message="")}
                 generate.markQueued(photo)
@@ -229,20 +225,27 @@ class CaptureViewModel(private val generate:SceneGenerator,
                         continue
                     }
                     val photo=queue.removeFirst()
+                    if (_state.value.photos.none { it.id == photo.path } || photo.path in _state.value.deletingIds) continue
                     _state.update{it.copy(activeId=photo.path,busy=true)}
                     updatePhoto(photo){it.copy(queued=false,progress="准备重建",percent=1,error=null)}
-                    val duration=(if(photo.highDefinition)hdEstimatedMs else estimatedMs).coerceAtLeast(10_000L)
-                    val ticker=launch {
-                        var ticks=0L
-                        while(isActive) {
-                            delay(500);ticks+=500
-                            val percent=(1+90.0*ticks/duration).toInt().coerceAtMost(95)
-                            updatePhoto(photo){it.copy(percent=maxOf(it.percent ?: 1,percent))}
+                    val profile = hdProfile
+                    fun now() = System.nanoTime() / 1_000_000
+                    val estimate = profile.start(now(), hdEstimatedMs)
+                    val ticker = launch {
+                        while (isActive) {
+                            delay(250)
+                            val percent = estimate.tick(now())
+                            updatePhoto(photo) { if (it.percent == percent) it else it.copy(percent = percent) }
                         }
                     }
                     try {
-                        val result=generate.reconstruct(photo){stage->updatePhoto(photo){it.copy(progress=stage,percent=maxOf(it.percent ?: 1,when {stage.contains("Gaussian")->97;stage.contains("准备 3D")->98;stage.contains("保存空间")->99;else->1}))}}
-                        if(photo.highDefinition)hdEstimatedMs=result.generationMs else estimatedMs=result.generationMs
+                        val result = generate.reconstruct(photo) { stage ->
+                            estimate.onStage(stage, now())
+                            updatePhoto(photo) { it.copy(progress = stage) }
+                        }
+                        ticker.cancelAndJoin()
+                        profile.learn(estimate, now())
+                        hdEstimatedMs = result.generationMs
                         updatePhoto(photo){it.copy(scene=result,progress=null,percent=100,error=null,queued=false)}
                     } catch(c:CancellationException){throw c}
                     catch(f:Exception){updatePhoto(photo){it.copy(progress=null,percent=null,error="重建失败：${f.message}",queued=false)}}
