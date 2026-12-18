@@ -1,1 +1,1 @@
-{"count":330000,"elapsedMs":144320,"freshCapture":false,"resolution":1024,"source":"SHARP_NDC","backend":"ORT_CPU_SHARP1024_FP16"}
+{"count":330000,"elapsedMs":65115,"freshCapture":false,"resolution":1024,"source":"SHARP_NDC","backend":"ORT_QNN8_CPU8_SHARP1024_FP16"}

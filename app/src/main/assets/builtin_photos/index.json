@@ -14,18 +14,18 @@
       },
       {
         "name": "scene.json",
-        "bytes": 130,
-        "sha256": "322061274d982e2891cc6fd0d29e55fc236e79b4d20d1fa819747365c422f8b0"
+        "bytes": 135,
+        "sha256": "e125f3bbd46595c1f591d576b7cfaefd42b97529a7686297d816f83a84cc10f7"
       },
       {
         "name": "scene.ply",
         "bytes": 18480420,
-        "sha256": "ad973deaabef8cced44cebbe08ace6993cc65c88039bfda91e6d8b27bd6386b6"
+        "sha256": "d9fbe73416c261b8d23470fefd2e2631c8ce23cf493739618abc051f94fd998d"
       },
       {
-        "name": "window-photo-v11-adaptive-eb93664cbd14b45ad5a633c6.ply",
+        "name": "window-photo-v11-adaptive-e7f0065a2b09c003e2de27e6.ply",
         "bytes": 18480420,
-        "sha256": "654d3491d346a7462a764a94d4a768073bc6ade57c717b2f000d4a14f8640c10"
+        "sha256": "7cecc96f7cae126f5a17c3809421291c8b34ea10a4d10f969f92140100cee10d"
       }
     ]
   },
@@ -44,18 +44,18 @@
       },
       {
         "name": "scene.json",
-        "bytes": 130,
-        "sha256": "8629a4efd4269a64029f9a9a92b2fc63269b8ee6982820a95d91f1a20f7af8db"
+        "bytes": 135,
+        "sha256": "36cfcd9cd0e10ff273bd9b7887531b2dc8f783db596c52c221c5915c5492daa0"
       },
       {
         "name": "scene.ply",
         "bytes": 18480420,
-        "sha256": "5d607aecabde80e8539c0f0da85afc05d322b46c90b2417448d83ee1d1270489"
+        "sha256": "ba3fd73a221c77cc6d952ef6138f461da7db1e72545b005c563a140ba36585a1"
       },
       {
-        "name": "window-photo-v11-adaptive-34db6b9277b4d74effa379f4.ply",
+        "name": "window-photo-v11-adaptive-0fee6414f1192e78329a2ed2.ply",
         "bytes": 18480420,
-        "sha256": "1fd9d2b0ffffd9c2a98a40ed89236f22d111cbf933481586e5cd6c1988b7b06f"
+        "sha256": "d03b168f4e98836a11ef2c5837fb156e21bf8929779762bd220a48ccdffaecb6"
       }
     ]
   }

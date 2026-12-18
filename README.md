@@ -2,6 +2,12 @@
 
 PICO 头显上的单图空间重建研究应用。在 Fullspace 取景拍照，在普通窗口查看原图或小角度移动头部观察空间照片。后台逐张重建，可继续拍摄、浏览及导出原图与 PLY。
 
+## 0.7 体验
+
+- 新照片会按画面纹理分配细节点。先排除遮挡边界，再用原图和半尺寸图一起校正颜色，让窗格、织物等细节在不同大小的窗口中都能看清。保留原来的 1024 模型和 33 万点上限。升级不会重新生成或覆盖已拍照片。
+- 从照片卡片右上角的「…」、2D 照片右上角的分享按钮或 3D 浏览下方的「分享动图」打开预览。点「分享」后自行选择接收应用，或点「存到相册」保存到 `Pictures/SpatialPhoto`。旧空间照片和内置图也可使用。
+- 在头显本地从 3D 场景渲染 25 个左右小角度视图，生成长边 640 像素、48 帧、约 2.9 秒的循环 GIF。系统分享仅授予 GIF 的临时读取权限。接收方不需要头显。大幅遮挡、玻璃及镜面仍可能出现空隙或变形。
+
 ## 致谢与许可
 
 本项目使用 Apple 研究项目 [SHARP](https://github.com/apple-aiml-research/ml-sharp) 的模型及权重，感谢 SHARP 作者的研究工作。相关论文为 [Sharp Monocular View Synthesis in Less Than a Second](https://arxiv.org/abs/2512.10685)。
@@ -20,7 +26,16 @@ Apple Machine Learning Research Model is licensed under the Apple Machine Learni
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-默认构建 VibeLab 应用 `com.example.spatialphoto`，版本 0.6（62）。升级沿用正式应用私有相册。
+默认构建 VibeLab 应用 `com.example.spatialphoto`，版本 0.7（70）。正式版沿用原应用私有相册，升级需使用一致的签名。如需与商店版并存的独立体验包，使用 `./gradlew -PspatialPhotoPreview=true :app:assembleDebug`。体验包的照片库与正式版分开。
+
+可用以下命令在本机运行合成场景回归测试，覆盖点数、遮挡边界、颜色拟合和旧版兼容性。
+
+```sh
+cpp=app/src/main/cpp
+c++ -std=c++17 -O2 -pthread -I"$cpp" app/src/test/cpp/reconstruction_test.cpp \
+    "$cpp/photo_refine.cpp" "$cpp/surface_detail.cpp" -o /tmp/spatialphoto-reconstruction-test
+/tmp/spatialphoto-reconstruction-test
+```
 
 ## 模型与资产
 

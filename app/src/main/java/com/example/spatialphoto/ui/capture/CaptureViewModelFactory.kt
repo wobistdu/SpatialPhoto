@@ -7,6 +7,7 @@ import com.example.spatialphoto.data.repository.BuiltinPhotoLibraryRepository
 import com.example.spatialphoto.data.repository.FilePhotoLibraryRepository
 import com.example.spatialphoto.data.repository.GalleryPhotoExporter
 import com.example.spatialphoto.data.repository.MigratingPhotoLibraryRepository
+import com.example.spatialphoto.data.repository.MotionPhotoShare
 import com.example.spatialphoto.data.repository.VstPhotoRepository
 import com.example.spatialphoto.domain.usecase.GenerateSceneUseCase
 import com.example.spatialphoto.platform.SpatialApplication
@@ -17,7 +18,7 @@ class CaptureViewModelFactory(private val context: Context) : ViewModelProvider.
         require(modelClass.isAssignableFrom(CaptureViewModel::class.java))
         val app = context.applicationContext as SpatialApplication
         val camera = VstPhotoRepository(app)
-        val stored = FilePhotoLibraryRepository(File(app.filesDir, "captures"))
+        val stored = FilePhotoLibraryRepository(File(app.filesDir, "captures"), MotionPhotoShare(app)::forget)
         val library = MigratingPhotoLibraryRepository(app, BuiltinPhotoLibraryRepository(app, stored))
         val generate = GenerateSceneUseCase(camera, app.sharpRepository, library)
         @Suppress("UNCHECKED_CAST")

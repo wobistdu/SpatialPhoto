@@ -6,15 +6,39 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-#include "refine.hpp"
+#include "splat_raster.hpp"
 #include "two_workers.hpp"
+namespace {
 struct Link { int pixel; float weight; };
-std::vector<float> refine(const std::vector<Projected>& s,const std::vector<float>& target,int w,int h,int maxLinks) {
+struct LinkLimit : std::runtime_error {
+    LinkLimit() : std::runtime_error("Photo refinement memory budget exceeded") {}
+};
+
+std::vector<float> halfSize(const std::vector<float>& image, int w, int h) {
+    std::vector<float> result((w/2)*(h/2)*3);
+    for (int y = 0; y < h/2; ++y) for (int x = 0; x < w/2; ++x) {
+        const int p = (2*y*w + 2*x)*3;
+        for (int c = 0; c < 3; ++c) {
+            result[(y*(w/2)+x)*3+c] = .25f * (image[p+c] + image[p+3+c]
+                                               + image[p+3*w+c] + image[p+3*w+3+c]);
+        }
+    }
+    return result;
+}
+
+std::vector<float> solve(const std::vector<Projected>& s, const std::vector<float>& target,
+                         int w, int h, int maxLinks, FitPass pass, bool multiScale) {
     if(w<=0||h<=0||w>2048||h>2048||target.size()!=size_t(w*h*3)||s.size()>524288)throw std::runtime_error("Invalid refinement input");
     const int n=s.size();
-    std::vector<int> order(n); for(int i=0;i<n;i++)order[i]=i;
-    std::stable_sort(order.begin(),order.end(),[&](int a,int b){return s[a].z<s[b].z;});
-    std::vector<float> trans(w*h,1),rgb(w*h*3),original(n*3),color(n*3),mass(n,0);
+    const auto order = frontToBack(s);
+    // Fit both the capture and a smaller view. A Gaussian that is sub-pixel in
+    // the window or GIF has a different filtered footprint from the full view.
+    constexpr float smallWeight = 2.5f;
+    const float cutoff = pass == FitPass::Final ? .0004f : 1e-6f;
+    const auto small = multiScale ? halfSize(target, w, h) : std::vector<float>{};
+    const int pixels = w*h + int(small.size()/3);
+    std::vector<float> smallTrans(small.size()/3, 1.f);
+    std::vector<float> trans(w*h,1),rgb(pixels*3),original(n*3),color(n*3),mass(n,0);
     constexpr int groupSize = 1024;
     std::vector<std::vector<Link>> groups((n + groupSize - 1) / groupSize);
     std::vector<int> offsets(n), lengths(n);
@@ -23,19 +47,23 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
     for(auto id:order) {
         auto& packed=groups[id/groupSize];
         offsets[id]=int(packed.size());
-        const auto&p=s[id]; const float det=p.a*p.c-p.b*p.b;
-        if(!(det>0)||!std::isfinite(det)||!(p.z>0))continue;
-        const float ia=p.c/det,ib=-p.b/det,ic=p.a/det,rx=3*std::sqrt(p.a),ry=3*std::sqrt(p.c);
-        // Clamp floats before converting to int, including off-image ellipses.
-        const int x0=int(std::clamp(std::floor(p.u-rx),0.f,float(w))),x1=int(std::clamp(std::ceil(p.u+rx),-1.f,float(w-1)));
-        const int y0=int(std::clamp(std::floor(p.v-ry),0.f,float(h))),y1=int(std::clamp(std::ceil(p.v+ry),-1.f,float(h-1)));
-        for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++) {
-            const int i=y*w+x; if(trans[i]<.0001f)continue;
-            const float dx=x-p.u,dy=y-p.v,q=ia*dx*dx+2*ib*dx*dy+ic*dy*dy;
-            if(q>9)continue;
-            const float alpha=std::min(.99f,p.opacity*std::exp(-.5f*q));if(alpha<1.f/255)continue;
-            const float weight=alpha*trans[i]; trans[i]*=1-alpha;
-            if(weight>1e-6f){if(++totalLinks>maxLinks)throw std::runtime_error("Photo refinement memory budget exceeded");packed.push_back({i,weight});mass[id]+=weight;}
+        auto link = [&](int i, float weight, float importance) {
+            if (weight <= cutoff) return;
+            if (++totalLinks > size_t(maxLinks)) throw LinkLimit();
+            packed.push_back({i, weight});
+            mass[id] += weight * importance;
+        };
+        rasterize(s[id], w, h, trans, [&](int i, float weight) { link(i, weight, 1.f); });
+        if (multiScale) {
+            Projected p = s[id];
+            p.u = .5f * (p.u - .5f);
+            p.v = .5f * (p.v - .5f);
+            // Scale the covariance, then reapply the .3 px² antialias filter.
+            p.a = .25f * (p.a - .3f) + .3f;
+            p.b *= .25f;
+            p.c = .25f * (p.c - .3f) + .3f;
+            rasterize(p, w/2, h/2, smallTrans,
+                      [&](int i, float weight) { link(w*h+i, weight, smallWeight); });
         }
         lengths[id]=int(packed.size())-offsets[id];
     }
@@ -46,7 +74,7 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
     struct Contribution { int id; Range links; };
     std::vector<Range> byId(n);
     const int stripPixels = stripHeight * w;
-    const int strips = (h + stripHeight - 1) / stripHeight;
+    const int strips = (pixels + stripPixels - 1) / stripPixels;
     std::vector<std::vector<Contribution>> byStrip(strips);
     for(int id=0;id<n;++id){
             if(!lengths[id])continue;
@@ -63,11 +91,19 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
     }
     // Every pixel sees its original Gaussian-ID order. Each Gaussian then
     // accumulates its gradient in the original raster order.
-    for (int step = 0; step < 12; ++step) {
+    // The guide only ranks pairs. Spend more iterations on the final visible
+    // colors, keeping the original bounded solve for imported scenes.
+    struct Settings { int steps; float regularization, limit, momentum; };
+    const Settings config = pass == FitPass::Guide ? Settings{7, .02f, .12f, .5f}
+                          : pass == FitPass::Final ? Settings{15, .006f, .20f, .79f}
+                          : Settings{12, .02f, .12f, 0.f};
+    auto previous = color;
+    for (int step = 0; step < config.steps; ++step) {
+        const float beta = step + 1 == config.steps ? 0.f : config.momentum;
         twoRanges(strips, [&](int begin, int end) {
             for (int strip = begin; strip < end; ++strip) {
                 const int lo = 3 * strip * stripPixels;
-                const int hi = std::min(3 * (strip + 1) * stripPixels, 3 * w * h);
+                const int hi = std::min(3 * (strip + 1) * stripPixels, 3 * pixels);
                 std::fill(rgb.begin() + lo, rgb.begin() + hi, 0.f);
                 for (const auto& run : byStrip[strip]) {
                     const float* channels = color.data() + run.id * 3;
@@ -77,12 +113,19 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
                         for (int c = 0; c < 3; ++c) pixel[c] += link.weight * channels[c];
                     }
                 }
-                for (int i = lo; i < hi; ++i) rgb[i] = target[i] - rgb[i];
+                const int split = std::clamp(3*w*h, lo, hi);
+                for (int i = lo; i < split; ++i) rgb[i] = target[i] - rgb[i];
+                for (int i = split; i < hi; ++i)
+                    rgb[i] = smallWeight * (small[i-3*w*h] - rgb[i]);
             }
         });
         twoRanges(n, [&](int begin, int end) {
             for (int id = begin; id < end; ++id) {
                 if (mass[id] < .01f) continue;
+                // Do not drive mostly hidden background colors to extreme values
+                // just to correct a small error visible from the front.
+                const float damping = config.regularization +
+                    (pass == FitPass::Final ? .011f / (mass[id] + .02f) : 0.f);
                 float grad[3] = {};
                 const Range range = byId[id];
                 for (int k = 0; k < range.count; ++k) {
@@ -91,15 +134,34 @@ std::vector<float> refine(const std::vector<Projected>& s,const std::vector<floa
                 }
                 for (int c = 0; c < 3; ++c) {
                     const int k = id * 3 + c;
-                    const float delta = grad[c] / mass[id] - .02f * (color[k] - original[k]);
-                    color[k] = std::clamp(color[k] + delta, std::max(0.f, original[k] - .12f),
-                                          std::min(1.f, original[k] + .12f));
+                    const float delta = grad[c] / mass[id] - damping * (color[k] - original[k]);
+                    const float value = std::clamp(color[k] + delta, std::max(0.f, original[k] - config.limit),
+                                                   std::min(1.f, original[k] + config.limit));
+                    // Momentum is only used as an intermediate estimate. Output stays in gamut.
+                    color[k] = value + beta * (value - previous[k]);
+                    previous[k] = value;
                 }
             }
         });
     }
     return color;
 }
+} // namespace
+
+std::vector<float> refine(const std::vector<Projected>& s, const std::vector<float>& target,
+                          int w, int h, int maxLinks, FitPass pass) {
+    if (pass == FitPass::Final && w >= 2 && h >= 2) {
+        try {
+            return solve(s, target, w, h, maxLinks, pass, true);
+        } catch (const LinkLimit&) {
+            // A dense scene must still fit within the pre-existing memory budget.
+        } catch (const std::bad_alloc&) {
+            // Drop the second scale and retry after releasing the link storage.
+        }
+    }
+    return solve(s, target, w, h, maxLinks, pass, false);
+}
+
 std::vector<Projected> project(const float* rows,int n,const float* k) {
     std::vector<Projected> result(n);
     for(int i=0;i<n;i++) {

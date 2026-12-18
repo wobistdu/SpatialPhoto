@@ -18,7 +18,10 @@ interface PhotoLibraryRepository {
 }
 
 /** Reads existing private captures without rewriting/deleting them. Durable queue markers survive process recreation; legacy interrupted jobs remain retryable. */
-class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryRepository {
+class FilePhotoLibraryRepository(
+    private val captures: File,
+    private val onDeleted: (CapturePhoto) -> Unit = {},
+): PhotoLibraryRepository {
     override suspend fun list(): List<PhotoItem> = withContext(Dispatchers.IO) {
         captures.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".deleted-") && File(it,"photo.png").length()>0 }
             ?.sortedByDescending { dir ->
@@ -88,6 +91,9 @@ class FilePhotoLibraryRepository(private val captures: File): PhotoLibraryReposi
     override suspend fun delete(photo:CapturePhoto):String?=withContext(Dispatchers.IO) {
         val warning=try { PrivatePhotoDeletion.delete(captures,File(photo.path));null }
             catch(pending:PhotoCleanupPendingException){pending.message}
+        // The private capture is already gone. A cache eviction failure must
+        // never leave the deleted card visible in the library.
+        runCatching { onDeleted(photo) }.onFailure { android.util.Log.w("SpatialPhoto", "Cache cleanup failed", it) }
         android.util.Log.i("SpatialPhoto","PHOTO_DELETED directory=${File(photo.path).parentFile?.name} cleanupPending=${warning!=null}")
         warning
     }

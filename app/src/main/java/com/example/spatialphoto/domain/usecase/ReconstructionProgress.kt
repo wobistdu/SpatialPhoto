@@ -6,8 +6,8 @@ internal class ReconstructionProgressProfile {
     private val phases = listOf("准备重建" to 500) +
         listOf(800,480,460,7100,6200,5400,4000,185,115,110,400,355,380,325,2150,1800)
             .mapIndexed { index, ms -> modelPart(index + 1,16) to ms } +
-        listOf(ENCODE to 6500, GUIDE to 6200, VISIBILITY to 5500, MERGE to 2800,
-            SHAPE to 160, FIT to 5000, WRITE to 25, PREVIEW to 4200, SAVE to 100)
+        listOf(ENCODE to 6500, GUIDE to 4300, VISIBILITY to 5500, MERGE to 4000,
+            SHAPE to 160, DETAIL to 2000, FIT to 7200, WRITE to 25, PREVIEW to 4200, SAVE to 100)
     private val durations = phases.map { it.second.toDouble() }.toDoubleArray()
     private val index = phases.mapIndexed { i, pair -> pair.first to i }.toMap()
 
@@ -52,10 +52,11 @@ internal class ReconstructionProgressProfile {
         const val VISIBILITY = "正在分析侧面可见区域…"
         const val MERGE = "正在合并高斯…"
         const val SHAPE = "正在整理空间形状…"
+        const val DETAIL = "正在还原照片细节…"
         const val FIT = "正在拟合原图颜色…"
         const val WRITE = "正在写入空间照片…"
         const val PREVIEW = "正在准备 3D 浏览…"
         const val SAVE = "正在保存空间照片…"
-        val nativePhases = listOf(GUIDE, VISIBILITY, MERGE, SHAPE, FIT, WRITE)
+        val nativePhases = listOf(GUIDE, VISIBILITY, MERGE, SHAPE, DETAIL, FIT, WRITE)
     }
 }

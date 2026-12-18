@@ -72,6 +72,8 @@ val prepareRuntime by tasks.registering {
     }
 }
 
+val previewInstall = providers.gradleProperty("spatialPhotoPreview").orNull == "true"
+
 android {
     namespace = "com.example.spatialphoto"
     compileSdk = 35
@@ -79,13 +81,13 @@ android {
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
     defaultConfig {
-        applicationId = "com.example.spatialphoto"
+        applicationId = if (previewInstall) "com.example.spatialphoto.preview07" else "com.example.spatialphoto"
         manifestPlaceholders["migrationBridgeEnabled"] = "false"
-        manifestPlaceholders["applicationLabel"] = "@string/app_name"
+        manifestPlaceholders["applicationLabel"] = if (previewInstall) "空间拍照 0.7 体验版" else "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 62
-        versionName = "0.6"
+        versionCode = 70
+        versionName = "0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }

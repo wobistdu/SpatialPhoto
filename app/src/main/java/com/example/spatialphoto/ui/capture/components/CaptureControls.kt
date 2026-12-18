@@ -24,6 +24,7 @@ import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Camera3d
 import com.pico.spatial.ui.design.icons.outlined.Delete
 import com.pico.spatial.ui.design.icons.outlined.Download
+import com.pico.spatial.ui.design.icons.outlined.Share
 import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.menu.MenuItem
 import com.pico.spatial.ui.design.windows.AlertDialog
@@ -92,6 +93,7 @@ import kotlinx.coroutines.withContext
         ReconstructionProgressProfile.VISIBILITY,
         ReconstructionProgressProfile.MERGE,
         ReconstructionProgressProfile.SHAPE,
+        ReconstructionProgressProfile.DETAIL -> "正在还原照片细节"
         ReconstructionProgressProfile.ENCODE -> "正在整理空间细节"
         ReconstructionProgressProfile.PREVIEW -> "正在准备 3D 浏览"
         ReconstructionProgressProfile.WRITE,
@@ -116,7 +118,7 @@ import kotlinx.coroutines.withContext
     if(item.processing && item.progress?.contains("模型")!=true)LinearProgressIndicator(progress={ percent/100f },modifier=Modifier.fillMaxWidth())
     }
 }
-@Composable internal fun PhotoTile(item:PhotoItem,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,queuePosition:Int=0,onDelete:()->Unit={},deleteEnabled:Boolean=true) {
+@Composable internal fun PhotoTile(item:PhotoItem,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,queuePosition:Int=0,onDelete:()->Unit={},deleteEnabled:Boolean=true,onShare:()->Unit={}) {
     var menuOpen by remember(item.id){mutableStateOf(false)}
     var confirmDelete by remember(item.id){mutableStateOf(false)}
     if(confirmDelete)AlertDialog(
@@ -145,6 +147,11 @@ import kotlinx.coroutines.withContext
             Box(Modifier.align(Alignment.TopEnd).zIndex(1f).padding(8.dp)) {
                 PhotoOptionsButton("照片选项 ${item.title}", enabled) { menuOpen = true }
                 if(menuOpen)Menu(onDismissRequest={menuOpen=false}) {
+                    if (item.ready) MenuItem(
+                        title = { Text("分享动图") },
+                        leadingIcon = { Icon(PicoIcons.Outlined.Share, null, Modifier.size(24.dp)) },
+                        onClick = { menuOpen = false; onShare() },
+                    )
                     MenuItem(title={Text(if(deleteEnabled)"删除照片" else "导出中，暂不可删除")},
                         leadingIcon={Icon(PicoIcons.Outlined.Delete,null,Modifier.size(24.dp))},
                         onClick={menuOpen=false;if(deleteEnabled)confirmDelete=true})

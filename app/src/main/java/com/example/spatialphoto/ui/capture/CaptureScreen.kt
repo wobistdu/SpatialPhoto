@@ -26,6 +26,7 @@ import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.ArrowLeft
 import com.pico.spatial.ui.design.icons.outlined.Cube
+import com.pico.spatial.ui.design.icons.outlined.Share
 import com.pico.spatial.ui.design.icons.outlined.Camera3d
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.StageStyle
@@ -50,6 +51,11 @@ object CaptureDiagnostics {
     val app=context.applicationContext as com.example.spatialphoto.platform.SpatialApplication
     val vm:CaptureViewModel=viewModel(viewModelStoreOwner=app,factory=app.captureViewModelFactory)
     val state by vm.state.collectAsState()
+    var motionId by remember { mutableStateOf<String?>(null) }
+    val motionItem = state.photos.firstOrNull { it.id == motionId && it.ready && it.id !in state.deletingIds }
+    if (motionItem != null) key(motionItem.id) {
+        MotionPhotoDialog(motionItem, onDismiss = { motionId = null })
+    }
     var helpVisible by remember { mutableStateOf(false) }
     LaunchedEffect(state.cameraNeedsPermission) {
         if(state.cameraNeedsPermission)try {
@@ -126,7 +132,7 @@ object CaptureDiagnostics {
             } else {
                 val queued=state.photos.filter{it.queued}.sortedBy{it.queuedAt}.map{it.id}
                 LazyVerticalGrid(columns=GridCells.Adaptive(240.dp),modifier=Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(start=32.dp,end=32.dp,bottom=32.dp),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
-                    items(state.photos,key={it.id}){item->PhotoTile(item,{vm.onEvent(CaptureEvent.Open(item.id))},enabled=item.id !in state.deletingIds,queuePosition=queued.indexOf(item.id)+1,onDelete={vm.onEvent(CaptureEvent.Delete(item.id))},deleteEnabled=!state.exporting)}
+                    items(state.photos,key={it.id}){item->PhotoTile(item,{vm.onEvent(CaptureEvent.Open(item.id))},enabled=item.id !in state.deletingIds,queuePosition=queued.indexOf(item.id)+1,onDelete={vm.onEvent(CaptureEvent.Delete(item.id))},deleteEnabled=!state.exporting,onShare={motionId=item.id})}
                 }
             }
         } else {
@@ -148,6 +154,10 @@ object CaptureDiagnostics {
                 }},
                 trailingActions={
                     if(!state.viewing3D) {
+                        if (selected.ready) IconButton(
+                            onClick = { motionId = selected.id }, modifier = Modifier.size(48.dp),
+                            size = IconButtonDefaults.iconButtonSize(48.dp),
+                        ) { Icon(PicoIcons.Outlined.Share, "分享动图", Modifier.size(24.dp)) }
                         IconButton(onClick={vm.onEvent(CaptureEvent.Enter3D)},enabled=selected.ready,modifier=Modifier.size(48.dp),size=IconButtonDefaults.iconButtonSize(48.dp)){
                             Icon(PicoIcons.Outlined.Cube,"进入 3D 模式",Modifier.size(24.dp))
                         }
@@ -202,7 +212,11 @@ object CaptureDiagnostics {
                             Icon(painterResource(R.drawable.ic_hourglass),"加载中",Modifier.size(24.dp),tint=PicoTheme.colorScheme.labelPrimary)
                             Text("正在加载 3D 照片…",style=PicoTheme.typography.bodyMedium,color=PicoTheme.colorScheme.labelPrimary)
                             CircularProgressIndicator(modifier=Modifier.size(24.dp))
-                        } else Text(state.previewMessage,modifier=Modifier.widthIn(max=210.dp),style=PicoTheme.typography.bodySmall,color=PicoTheme.colorScheme.labelSecondary)
+                        } else Button(onClick = { motionId = selected.id }) {
+                            Icon(PicoIcons.Outlined.Share, null, Modifier.size(24.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("分享动图")
+                        }
                     }
                 }
             } else {

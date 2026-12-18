@@ -1,4 +1,6 @@
+#include "gaussian_math.hpp"
 #include "refine.hpp"
+#include "surface_detail.hpp"
 #include "two_workers.hpp"
 #include <algorithm>
 #include <array>
@@ -26,19 +28,11 @@ constexpr double sh=.28209479177387814;
 // Reference experiments used stereo-derived offsets of .098 and .121 SHARP units.
 // The capture path supplies one image, so sample the midpoint on both sides.
 constexpr double lateralOffset=.11;
-using Vec=std::array<double,3>;
-using Matrix=std::array<Vec,3>;
+using gaussian::Vec;
+using gaussian::Matrix;
 using Row=std::array<float,14>;
 struct Splat {Vec pos,raw,guide;Matrix cov;double opacity;bool protect=false;};
 struct Footprint {double u,v,xx,xy,yy;double area()const{return std::sqrt(std::max(1e-15,xx*yy-xy*xy));}};
-Matrix orientation(const float* input){
-    double norm=0;for(int k=0;k<4;k++)norm+=double(input[k])*input[k];
-    if(norm<1e-16)throw std::runtime_error("Invalid rotation");
-    norm=std::sqrt(norm);double w=input[0]/norm,x=input[1]/norm,y=input[2]/norm,z=input[3]/norm;
-    return {{{1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)},
-             {2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)},
-             {2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)}}};
-}
 Footprint footprint(const Splat& s,const float* k,double offset){
     const auto& c=s.cov;double z=s.pos[2],u=(s.pos[0]-offset)/z,v=s.pos[1]/z,fx=k[0]/z,fy=k[1]/z;
     return {k[0]*u+k[2],k[1]*v+k[3],(c[0][0]-2*u*c[0][2]+u*u*c[2][2])*fx*fx+.3,
@@ -56,10 +50,10 @@ std::vector<float> readSource(const std::string& path){
 std::vector<Splat> decode(const std::vector<float>& rows,const std::vector<float>& guide){
     std::vector<Splat> out(nativeCount);
     for(int i=0;i<nativeCount;i++){
-        auto p=rows.data()+i*14;auto& s=out[i];auto r=orientation(p+10);
+        auto p=rows.data()+i*14;auto& s=out[i];
         for(int j=0;j<3;j++){s.pos[j]=p[j];s.raw[j]=std::clamp(.5+sh*p[3+j],0.,1.);s.guide[j]=guide[i*3+j];}
         s.opacity=1./(1+std::exp(-double(p[6])));
-        for(int j=0;j<3;j++){auto variance=std::exp(2.*p[7+j]);for(int a=0;a<3;a++)for(int b=0;b<3;b++)s.cov[a][b]+=r[a][j]*variance*r[b][j];}
+        s.cov = gaussian::covariance(p);
     }
     return out;
 }
@@ -180,7 +174,7 @@ bool insidePhoto(const Splat& s,const float* k,int w,int h){
     float v=(k[1]*static_cast<float>(s.pos[1])/z+k[3])/h;
     return z>0 && u>0 && u<1 && v>0 && v<1;
 }
-void reduce(std::vector<Splat>& s,const float* cam,const std::vector<float>& edges,int w,int h,double offset,int& inFrame){
+void reduce(std::vector<Splat>& s,const float* cam,const std::vector<float>& edges,int w,int h,double offset,int& inFrame,int budget){
     int n=s.size();std::vector<Footprint> v(n);std::vector<Vec> points(n);std::vector<double> area(n),edge(n);
     for(int i=0;i<n;i++){v[i]=footprint(s[i],cam,0);points[i]={v[i].u,v[i].v,125*std::log(s[i].pos[2])};area[i]=v[i].area();
         int u=int(std::nearbyint(std::clamp(v[i].u,0.,double(w-1)))),y=int(std::nearbyint(std::clamp(v[i].v,0.,double(h-1))));edge[i]=edges[y*w+u];}
@@ -220,7 +214,7 @@ void reduce(std::vector<Splat>& s,const float* cam,const std::vector<float>& edg
         used[p.i]=used[p.j]=true;drop[p.j]=true;combine(s[p.i],s[p.j],v[p.i],v[p.j],area[p.i],area[p.j],cam);
         inFrame+=int(insidePhoto(s[p.i],cam,w,h));
         ++merged;
-        if(inFrame<=targetCount || merged==limit)break;
+        if(inFrame<=budget || merged==limit)break;
     }
     if(!merged){
         // Only protected points remain eligible for reducing the visible budget.
@@ -272,27 +266,34 @@ int runMerge(const std::string& input,const std::string& output,const std::vecto
     std::vector<Splat> s;
     {
         auto rows=readSource(input);lap("read");
-        auto guide=refine(project(rows.data(),nativeCount,k),rgb,w,h);
+        auto guide=refine(project(rows.data(),nativeCount,k),rgb,w,h,100000000,FitPass::Guide);
         lap("guide_fit");s=decode(rows,guide);
     }
     lap("decode");stage(1);auto fitted=Clock::now();int pinned=protectBackground(s,k,w,h,lateralOffset);lap("visibility");auto edges=imageEdges(rgb,w,h);
     auto inside=[&](const Splat& splat){return insidePhoto(splat,k,w,h);};
     int inFrame=std::count_if(s.begin(),s.end(),inside);
     stage(2);
-    while(inFrame>targetCount)reduce(s,k,edges,w,h,lateralOffset,inFrame);
+    const int reserve = detail::budget(edges);
+    const int baseBudget = targetCount - reserve;
+    while(inFrame > baseBudget) reduce(s,k,edges,w,h,lateralOffset,inFrame,baseBudget);
     lap("merge_pairs");stage(3);
     const int beforeCrop=static_cast<int>(s.size());
     s.erase(std::remove_if(s.begin(),s.end(),[&](const Splat& splat){return !inside(splat);}),s.end());
     if(inFrame!=static_cast<int>(s.size()) || inFrame<=100 || inFrame>targetCount)
         throw std::runtime_error("Invalid in-frame Gaussian count");
-    MERGE_LOG("FRAMED_BUDGET before_crop=%d retained=%d\n",beforeCrop,inFrame);
     std::vector<float> rows(s.size()*14);
     twoRanges(int(s.size()),[&](int begin,int end){
         for(int i=begin;i<end;++i){auto row=encode(s[i]);std::copy(row.begin(),row.end(),rows.begin()+i*14);}
     });
     std::vector<Splat>().swap(s);auto merged=Clock::now();lap("encode");stage(4);
-    auto colors=refine(project(rows.data(),inFrame,k),rgb,w,h);
-    lap("final_fit");stage(5);
+    const int base = inFrame;
+    detail::add(rows, rgb, w, h, k, lateralOffset, std::min(reserve, targetCount - base));
+    inFrame = int(rows.size()/14);
+    if (inFrame > targetCount) throw std::runtime_error("Detail budget exceeded");
+    MERGE_LOG("FRAMED_BUDGET before_crop=%d base=%d details=%d retained=%d\n",beforeCrop,base,inFrame-base,inFrame);
+    lap("detail");stage(5);
+    auto colors=refine(project(rows.data(),inFrame,k),rgb,w,h,100000000,FitPass::Final);
+    lap("final_fit");stage(6);
     writeOutput(output,rows,colors);auto end=Clock::now();auto ms=[](auto t){return std::chrono::duration<double,std::milli>(t).count();};
     MERGE_LOG("MERGE_DONE protected=%d guide_ms=%.0f merge_ms=%.0f fit_save_ms=%.0f\n",pinned,ms(fitted-start),ms(merged-fitted),ms(end-merged));
     return inFrame;
