@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -29,6 +31,7 @@ import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.setAccessibilityActions
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
@@ -55,6 +58,7 @@ internal fun FullspaceReplayScreen() {
     var retry by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf(ReplayHud()) }
     var compare by remember { mutableStateOf(false) }
+    var corrected by remember(token) { mutableStateOf(true) }
     var exitMessage by remember { mutableStateOf("") }
 
     DisposableEffect(token) {
@@ -112,7 +116,7 @@ internal fun FullspaceReplayScreen() {
         LaunchedEffect(mountedScene) {
             val current = mountedScene ?: return@LaunchedEffect
             try {
-                runReplay(item ?: return@LaunchedEffect,current,{ compare }) {
+                runReplay(item ?: return@LaunchedEffect, current, { compare }, { corrected }) {
                     if (!it.aligned) compare=false
                     hud=it
                 }
@@ -133,7 +137,7 @@ internal fun FullspaceReplayScreen() {
                     label="时空回放",value="现场引导和返回照片").apply { isAccessibilityElement=true }
                 content.setAccessibilityActions(panel,"replay.controls") {}
                 scene?.close()
-                scene=ReplayScene(content,frame,marker,panel,dpPerMeter)
+                scene=ReplayScene(content,frame,marker,panel,dpPerMeter,context.cacheDir)
             },
             attachments={
                 AttachmentPanel("replay-outline") {
@@ -149,7 +153,7 @@ internal fun FullspaceReplayScreen() {
                     }
                     val secondary = ButtonDefaults.buttonColors(containerColor=Color(0xFF414449), contentColor=Color.White)
                     val primary = ButtonDefaults.buttonColors(containerColor=Color(0xFFEAF1F7), contentColor=Color(0xFF151A23))
-                    Column(Modifier.width(if (hud.aligned && !leaving) 354.dp else 568.dp).clip(RoundedCornerShape(38.dp))
+                    Column(Modifier.width(if (hud.aligned && !leaving) 412.dp else 568.dp).clip(RoundedCornerShape(38.dp))
                         .background(Color(0xDA191B20)).padding(horizontal=18.dp,vertical=16.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -164,6 +168,9 @@ internal fun FullspaceReplayScreen() {
                                     }
                                     Text(hud.hint,style=PicoTheme.typography.bodySmall,color=Color(0xFFD6DAE1))
                                 }
+                            } else if (hud.aligned && !leaving) {
+                                Text(prompt, modifier=Modifier.weight(1f), style=PicoTheme.typography.bodyMedium, color=Color.White)
+                                ProjectionSwitch(corrected) { corrected = it }
                             } else {
                                 if (hud.busy && !leaving) CircularProgressIndicator(Modifier.size(24.dp))
                                 Text(prompt,style=PicoTheme.typography.bodyMedium,color=Color.White)
@@ -186,6 +193,22 @@ internal fun FullspaceReplayScreen() {
                 }
             }
         )
+    }
+}
+
+/** The label and indicator share one target, without moving the comparison or exit buttons. */
+@Composable
+private fun ProjectionSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x20FFFFFF))
+            .spatialHoverEffect()
+            .toggleable(value=checked, role=Role.Switch, onValueChange=onChange)
+            .padding(start=14.dp, end=6.dp).heightIn(min=44.dp),
+        verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(6.dp)
+    ) {
+        Text("对齐校正", style=PicoTheme.typography.bodyMedium, color=Color.White)
+        Switch(checked=checked, onCheckedChange=null)
     }
 }
 

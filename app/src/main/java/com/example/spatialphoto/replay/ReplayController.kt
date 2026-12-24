@@ -17,6 +17,7 @@ internal suspend fun runReplay(
     item: PhotoItem,
     scene: ReplayScene,
     compare: () -> Boolean,
+    correctionEnabled: () -> Boolean,
     update: (ReplayHud) -> Unit
 ) = coroutineScope {
     val record = withContext(Dispatchers.IO) { ReplayStore.read(File(item.id)) }
@@ -75,7 +76,7 @@ internal suspend fun runReplay(
                 ReplayDiagnostics.distanceCm=-1
                 report("SEARCH", guidance.searching(now-pendingSince, head!=null))
             } else {
-                scene.bind(record,item)
+                scene.bind(record, item, correctionEnabled())
                 ReplayDiagnostics.anchored=true
                 val target = located * record.anchorFromHead
                 val alignment = Alignment.between(head,target)

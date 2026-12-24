@@ -6,7 +6,6 @@ import com.example.spatialphoto.domain.model.PhotoItem
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
-import com.pico.spatial.core.ecs.resource.GaussianSplattingResource
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.*
 import java.io.File
@@ -17,13 +16,15 @@ internal class ReplayScene(
     private val frame: Entity,
     private val marker: Entity,
     private val controls: Entity,
-    private val dpPerMeter: Float
+    private val dpPerMeter: Float,
+    private val cacheDir: File
 ) : AutoCloseable {
     private val hud = Entity()
     private var root: Entity? = null
     private var model: Entity? = null
-    private var resource: GaussianSplattingResource? = null
+    private var resource: ReplayCloud? = null
     private var guidePose: Pose? = null
+    private var appliedCorrection: Boolean? = null
     private var closed = false
     private var layers = ReplayLayers.HIDDEN
 
@@ -38,11 +39,13 @@ internal class ReplayScene(
         content.addEntity(marker)
     }
 
-    private fun Entity.place(pose: Pose, scale: Float=1f) {
+    private fun Entity.place(pose: Pose, scale: Float=1f) = place(pose, Vector3(scale))
+
+    private fun Entity.place(pose: Pose, scale: Vector3) {
         val node = checkNotNull(components[TransformComponent::class.java])
         node.setPosition(pose.p.vector())
         node.setQuaternion(pose.q.quaternion())
-        node.setScaleVector(Vector3(scale))
+        node.setScaleVector(scale)
     }
 
     suspend fun prepare(item: PhotoItem) {
@@ -51,13 +54,13 @@ internal class ReplayScene(
         val file = File(geometry.path)
         check(file.name=="scene.ply" && file.parentFile == File(item.id).parentFile)
         val job = currentCoroutineContext()
-        var pending: GaussianSplattingResource? = null
+        var pending: ReplayCloud? = null
         try {
             withContext(Dispatchers.IO) {
                 // WindowPhotoGeometry compresses metric depth, so use the pre-window fitted cloud.
                 val metric = PhotoColorRefinement.prepare(file,item.photo) { job.ensureActive() }
                 job.ensureActive()
-                pending = GaussianSplattingResource(metric.absolutePath,LoadType.FROM_STORAGE)
+                pending = ReplayEdge.load(metric, cacheDir, item.photo) { job.ensureActive() }
             }
             job.ensureActive()
             check(!closed)
@@ -67,9 +70,21 @@ internal class ReplayScene(
         } finally { pending?.close() }
     }
 
-    fun bind(record: ReplayRecord, item: PhotoItem) {
+    private fun applyProjection(record: ReplayRecord, item: PhotoItem, corrected: Boolean) {
+        if (appliedCorrection == corrected) return
+        val placement = ReplayProjection.from(record, item.photo, dpPerMeter, corrected)
+        checkNotNull(model).place(placement.cloud, placement.cloudScale.vector())
+        frame.place(placement.frame, placement.frameScale.vector())
+        appliedCorrection = corrected
+        Log.i(REPLAY_TAG, "PROJECTION corrected=$corrected")
+    }
+
+    fun bind(record: ReplayRecord, item: PhotoItem, corrected: Boolean) {
         check(!closed)
-        if (root != null) return
+        if (root != null) {
+            applyProjection(record, item, corrected)
+            return
+        }
         val world = Entity().also { root = it }
         world.components[AnchorComponent::class.java] = AnchorComponent(
             AnchorTarget.createWorldAnchorTarget(record.anchor),
@@ -77,18 +92,12 @@ internal class ReplayScene(
         )
         val cloud = Entity().also { model = it }
         cloud.enabled = false
-        cloud.place(record.anchorFromOptical,record.scale)
+        applyProjection(record, item, corrected)
         cloud.components[GaussianSplattingComponent::class.java] = GaussianSplattingComponent().apply {
-            gaussianSplattingResource = checkNotNull(resource)
-            enablePerformanceMode = true
+            gaussianSplattingResource = checkNotNull(resource).resource
+            enablePerformanceMode = false
         }
         world.addChild(cloud)
-        // The guide and the live comparison use the very same world-anchored frame.
-        val d = 1.25f
-        val camera = record.anchorFromHead * record.headFromCamera
-        val center = camera * Pose(V3((item.photo.width/2f-item.photo.cx)*d/item.photo.fx,
-            (item.photo.cy-item.photo.height/2f)*d/item.photo.fy, -d), Turn.ID)
-        frame.place(center,(d*item.photo.width/item.photo.fx)*dpPerMeter/864f)
         world.addChild(frame)
         content.addEntity(world)
         Log.i(REPLAY_TAG,"WORLD_BOUND tracking=CONTINUOUS scale=${record.scale}")

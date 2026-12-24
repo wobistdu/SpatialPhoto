@@ -86,8 +86,8 @@ android {
         manifestPlaceholders["applicationLabel"] = if (previewInstall) "空间拍照 0.8 体验版" else "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 80
-        versionName = "V0.8.0"
+        versionCode = 81
+        versionName = "V0.8.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }

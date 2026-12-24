@@ -2,6 +2,12 @@
 
 PICO 头显上的单图空间重建研究应用。在 Fullspace 取景拍照，在普通窗口查看原图或小角度移动头部观察空间照片。后台逐张重建，可继续拍摄、浏览及导出原图与 PLY。
 
+## V0.8.1 现场对齐校正
+
+- 选择「回到现场」，按提示站好后，可以点回放面板上的「对齐校正」对比同一张照片的两种摆放。每次进入默认开启，关闭会恢复 V0.8.0 的投影。点「看现在」时边框会随校正同步变化。
+- 回放边缘逐渐透出实景，减少转头时边缘闪动和拉伸。校正参数来自 Swan 实拍验证，实际贴合程度会随拍摄距离和场景变化。离拍摄点较远时，遮挡物背后仍可能出现空隙。
+- 校正只影响本次现场回放，已有原图、点云和位置记录保持不变。普通窗口查看、重建、导出和分享沿用原有流程。
+
 ## V0.8.0 回到现场
 
 - 拍摄时等取景页提示可以记住位置。重建完成后，在原来的房间打开照片，选择「回到现场」。对照原图环顾四周，再按方向和距离提示移动或转头。请先确认周围有足够的活动空间。
@@ -33,15 +39,17 @@ Apple Machine Learning Research Model is licensed under the Apple Machine Learni
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-默认构建 VibeLab 应用 `com.example.spatialphoto`，版本 V0.8.0（80）。正式版沿用原应用私有相册，升级需使用一致的签名。如需与商店版并存的独立体验包，使用 `./gradlew -PspatialPhotoPreview=true :app:assembleDebug`。体验包的照片库与正式版分开。
+默认构建 VibeLab 应用 `com.example.spatialphoto`，版本 V0.8.1（81）。正式版沿用原应用私有相册，升级需使用一致的签名。如需与商店版并存的独立体验包，使用 `./gradlew -PspatialPhotoPreview=true :app:assembleDebug`。体验包的照片库与正式版分开。
 
-可用以下命令在本机运行合成场景回归测试，覆盖点数、遮挡边界、颜色拟合和旧版兼容性。
+可用以下命令在本机运行合成场景回归测试，覆盖点数、遮挡边界、颜色拟合、旧版兼容性和现场回放边缘渐隐。
 
 ```sh
 cpp=app/src/main/cpp
 c++ -std=c++17 -O2 -pthread -I"$cpp" app/src/test/cpp/reconstruction_test.cpp \
     "$cpp/photo_refine.cpp" "$cpp/surface_detail.cpp" -o /tmp/spatialphoto-reconstruction-test
 /tmp/spatialphoto-reconstruction-test
+c++ -std=c++17 -O2 -I"$cpp" app/src/test/cpp/replay_edge_test.cpp -o /tmp/spatialphoto-replay-edge-test
+/tmp/spatialphoto-replay-edge-test
 ```
 
 ## 模型与资产
