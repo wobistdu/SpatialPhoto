@@ -1,0 +1,62 @@
+[
+  {
+    "id": "sample-hd45-observatory",
+    "files": [
+      {
+        "name": "camera.json",
+        "bytes": 231,
+        "sha256": "08885fb7acafafa2459a8716bdd050f6fd640d7aeecd92e7fc2b7064b11ea9da"
+      },
+      {
+        "name": "photo.png",
+        "bytes": 3048531,
+        "sha256": "f613d850a6d67e8177e579ac8d9854d14ef9b00fb6de3cf810e6b3e41a2643c1"
+      },
+      {
+        "name": "scene.json",
+        "bytes": 135,
+        "sha256": "e125f3bbd46595c1f591d576b7cfaefd42b97529a7686297d816f83a84cc10f7"
+      },
+      {
+        "name": "scene.ply",
+        "bytes": 18480420,
+        "sha256": "d9fbe73416c261b8d23470fefd2e2631c8ce23cf493739618abc051f94fd998d"
+      },
+      {
+        "name": "window-photo-v11-adaptive-e7f0065a2b09c003e2de27e6.ply",
+        "bytes": 18480420,
+        "sha256": "7cecc96f7cae126f5a17c3809421291c8b34ea10a4d10f969f92140100cee10d"
+      }
+    ]
+  },
+  {
+    "id": "sample-hd45-studio",
+    "files": [
+      {
+        "name": "camera.json",
+        "bytes": 228,
+        "sha256": "3a017a84972be47d68273cb3a560172a32b585a8d21e13d47f1c3823a2ee959d"
+      },
+      {
+        "name": "photo.png",
+        "bytes": 2770511,
+        "sha256": "78ecbc9d30ab22e4e6f02356325a268524989585242af878434c974fa31f8cbb"
+      },
+      {
+        "name": "scene.json",
+        "bytes": 135,
+        "sha256": "36cfcd9cd0e10ff273bd9b7887531b2dc8f783db596c52c221c5915c5492daa0"
+      },
+      {
+        "name": "scene.ply",
+        "bytes": 18480420,
+        "sha256": "ba3fd73a221c77cc6d952ef6138f461da7db1e72545b005c563a140ba36585a1"
+      },
+      {
+        "name": "window-photo-v11-adaptive-0fee6414f1192e78329a2ed2.ply",
+        "bytes": 18480420,
+        "sha256": "d03b168f4e98836a11ef2c5837fb156e21bf8929779762bd220a48ccdffaecb6"
+      }
+    ]
+  }
+]

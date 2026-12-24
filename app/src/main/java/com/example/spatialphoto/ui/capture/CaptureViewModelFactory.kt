@@ -1,0 +1,27 @@
+package com.example.spatialphoto.ui.capture
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.example.spatialphoto.data.repository.BuiltinPhotoLibraryRepository
+import com.example.spatialphoto.data.repository.FilePhotoLibraryRepository
+import com.example.spatialphoto.data.repository.GalleryPhotoExporter
+import com.example.spatialphoto.data.repository.MotionPhotoShare
+import com.example.spatialphoto.data.repository.VstPhotoRepository
+import com.example.spatialphoto.domain.usecase.GenerateSceneUseCase
+import com.example.spatialphoto.platform.SpatialApplication
+import java.io.File
+
+class CaptureViewModelFactory(private val context: Context) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        require(modelClass.isAssignableFrom(CaptureViewModel::class.java))
+        val app = context.applicationContext as SpatialApplication
+        val camera = VstPhotoRepository(app)
+        val stored = FilePhotoLibraryRepository(File(app.filesDir, "captures"), MotionPhotoShare(app)::forget)
+        val library = BuiltinPhotoLibraryRepository(app, stored)
+        val generate = GenerateSceneUseCase(camera, app.sharpRepository, library)
+        @Suppress("UNCHECKED_CAST")
+        return CaptureViewModel(generate, camera, exporter = GalleryPhotoExporter(app),
+            canUseCamera={com.example.spatialphoto.platform.CameraPermissionActivity.isGranted(app)}) as T
+    }
+}

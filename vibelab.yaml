@@ -1,0 +1,43 @@
+app:
+  id: '7707552383781535798'
+  name: 空间拍照
+  slogan: 轻轻侧头，照片有了纵深。
+  description: |-
+    用你的头显，拍出有空间感的照片
+    戴上 PICO 头显，用双眼同时捕捉近处的花与远处的窗。打开空间照片，只要轻轻侧头，就能立刻看到花瓣与窗景自然错开的立体效果，仿佛按下快门的瞬间被完整留存。
+
+    开箱即玩，零等待上手
+    应用首次启动即可体验《珊瑚潜航》和《荒漠观星台》两个示例空间场景，无需自行拍摄就能快速感受空间成像的独特魅力。
+
+    拍摄与重建
+    • 新拍摄的照片会在头显上逐张完成 3D 重建
+    • 重建过程不中断使用：你可以继续拍摄新照片，也可以自由浏览照片库中的已有内容
+
+    浏览、查看与导出
+    • 支持在普通窗口中一键切换原图 / 3D 空间图查看
+    • 可导出原始照片，也可导出已完成重建的空间照片文件
+    • 点击「分享动图」，即可自动生成左右轻摆的 GIF 动图：无需头显，朋友在普通手机或电脑屏幕上也能直观感受到前后景错开的空间效果
+
+    空间观看建议：最佳体验为小角度侧头浏览
+  tags:
+  - 其他
+  category: application
+  icon: uri:tos-cn-i-1f2op84boi/f872dad8-d075-4eca-b967-e8b4a62a5222.png
+  landscape: uri:tos-cn-i-1f2op84boi/3a1e178d-0b9d-407a-aa5f-553e8756aea2.jpg
+  detail_images:
+  - uri:tos-cn-i-1f2op84boi/b17280c2-1613-4905-859a-fac3fb0b0b6c.jpg
+  videos: []
+version:
+  name: V0.8.0
+  notes: 新增「回到现场」。在拍摄位置附近打开新拍的空间照片，跟随方向和距离提示对齐，照片会自动回到原处。对齐后可以转头、侧移观察。点「看现在」保留取景框对照现实，点「看当时」恢复照片。原有照片仍可在窗口查看。仅供非商业科研用途。
+build:
+  repo_url: https://github.com/wobistdu/SpatialPhoto
+  repo_visibility: public
+  tech_stack: android_spatial
+  ai_tool: Codex
+  ai_model: GPT-6.1
+  features:
+  - hand_tracking
+  - mixed_reality
+  - controller_support
+  teammates: []

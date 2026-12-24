@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <permission android:name="${applicationId}.permission.MIGRATE_PHOTOS" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.MIGRATE_PHOTOS" />
+    <queries>
+        <provider android:authorities="com.example.sharpspatial.p8a41c6d9.photo-migration" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/gif" />
+        </intent>
+    </queries>
+    <application
+        android:name=".platform.SpatialApplication"
+        android:allowBackup="false"
+        android:hasFragileUserData="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_spatial_launcher"
+        android:label="${applicationLabel}"
+        android:roundIcon="@mipmap/ic_spatial_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SpatialPhotoTheme"
+        tools:targetApi="31">
+
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libadsprpc.so" android:required="false" />
+
+        <provider
+            android:name=".data.repository.MotionPhotoProvider"
+            android:authorities="${applicationId}.motion"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/motion_paths" />
+        </provider>
+
+        <provider android:name=".data.repository.PhotoMigrationProvider" android:authorities="${applicationId}.photo-migration" android:enabled="${migrationBridgeEnabled}" android:exported="true" android:readPermission="${applicationId}.permission.MIGRATE_PHOTOS" />
+
+        <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
+        <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
+
+        <meta-data
+            android:name="pico.spatial.use_experimental_api"
+            android:value="1" />
+
+        <activity android:name=".platform.ExportPermissionActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".platform.CameraPermissionActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".platform.LaunchActivity"
+            android:exported="true"
+            android:theme="@style/Theme.SpatialPhotoTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Gallery/3D preview remain Shared Space; PhotoCapture and PhotoReplay are temporary Mixed Stages. -->
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="PhotoGallery" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="840x720" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+
+        </activity>
+
+    </application>
+
+</manifest>

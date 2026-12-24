@@ -1,0 +1,10 @@
+Apple Machine Learning Research Model is licensed under the Apple Machine Learning Research Model License Agreement. See LICENSE_MODEL.
+
+Source: https://github.com/apple/ml-sharp commit aed6527499ef91cba3b54c18d49a870f25947190
+Weights: sharp_2572gikvuh.pt
+
+This app contains a research derivative of SHARP with 1024 input and FP16 weights. The model is partitioned into 16 stages for local inference on PICO B3110 (8 NPU, 8 CPU). The output is fitted to the capture and reduced to up to 330,000 in-frame Gaussians.
+
+Research purposes only. License excludes commercial exploitation, product development, and use in commercial products/services. Merely calling an app an internal demo is not an exemption. Redistribution or commercial product work requires appropriate additional rights; the experimental-camera consent does not grant Apple rights.
+
+V0.8.0 packaging removes exporter stack-trace metadata from the eight CPU ONNX graphs. Model operators, parameters, inputs, outputs and precompiled NPU segments are unchanged.
